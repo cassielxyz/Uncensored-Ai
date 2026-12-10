@@ -492,15 +492,15 @@ print("FastAPI app created with routes:", len(APP.routes))""",
     )
     cells.append(_code_cell(api_code))
 
-    # 15. Dashboard initialization & inline interactive panel (Chatbot + API Key Manager)
-    cells.append(_md_cell("## 15. Dashboard, Inline Chatbot & API Key Panel\n\nStart Uvicorn safely in a background thread and render the interactive **AI Chatbot**, **API Key (`sk-cassiel-*`) Generator**, and **Gateway / DeepSeek Harness** panel directly inside the notebook."))
+    # 15. FastAPI Gateway & Tunnel Startup (interactive panels render at the very bottom cell)
+    cells.append(_md_cell("## 15. FastAPI Gateway & Tunnel Startup\n\nStart Uvicorn safely in a background thread (and auto-start Quick Tunnel where permitted). Interactive control panels render in the final cell at the bottom of the notebook."))
     cells.append(
         _code_cell(
             """import threading
 import time
 import httpx
 import uvicorn
-from src.runtime.notebook_panel import launch_notebook_panel
+from src.runtime.environment import evaluate_tunnel_policy
 
 if globals().get("_CASSIEL_SERVER") is not None:
     _CASSIEL_SERVER.should_exit = True
@@ -523,17 +523,10 @@ for _ in range(40):
 else:
     raise RuntimeError("FastAPI server failed to become ready.")
 
-launch_notebook_panel(
-    app=APP,
-    backend=BACKEND,
-    db=DB,
-    auth=AUTH,
-    config=CONFIG,
-    base_url=BASE_HTTP_URL,
-    admin_password=NOTEBOOK_ADMIN_PASSWORD,
-    embed_colab_iframe=True,
-    auto_start_tunnel=ENABLE_PUBLIC_TUNNEL,
-)"""
+_tun_ok, _ = evaluate_tunnel_policy(DIAGNOSTICS.environment)
+if ENABLE_PUBLIC_TUNNEL and _tun_ok and not APP.state.tunnel.status().online:
+    APP.state.tunnel.start(wait_seconds=20.0)
+    print("Quick Tunnel URL:", APP.state.tunnel.status().public_url)"""
         )
     )
 
@@ -747,13 +740,37 @@ print(json.dumps(report, indent=2))"""
         )
     )
 
-    # 24. Final status and shutdown instructions
-    cells.append(_md_cell("## 24. Final Status & Graceful Shutdown\n\nCleanly shut down background server unless `KEEP_SERVER_RUNNING=True` for interactive use."))
+    # 24. Final Control Plane, Chatbot, API Key Manager & DeepSeek Harness Panel (at the bottom of the notebook)
+    cells.append(_md_cell("## 24. Cassiel Control Plane, Chatbot, API Keys & DeepSeek Harness\n\nAll tests complete. In interactive sessions, the server remains active and your **AI Chat**, **API Keys**, **Web Dashboard**, and **DeepSeek Harness** configuration render right here at the bottom of the notebook."))
     cells.append(
         _code_cell(
-            """if KEEP_SERVER_RUNNING:
-    print("Interactive server mode active. Call _CASSIEL_SERVER.should_exit = True and BACKEND.shutdown() when finished.")
+            """from src.runtime.notebook_panel import launch_notebook_panel
+
+if KEEP_SERVER_RUNNING:
+    launch_notebook_panel(
+        app=APP,
+        backend=BACKEND,
+        db=DB,
+        auth=AUTH,
+        config=CONFIG,
+        base_url=BASE_HTTP_URL,
+        admin_password=NOTEBOOK_ADMIN_PASSWORD,
+        embed_colab_iframe=True,
+        auto_start_tunnel=ENABLE_PUBLIC_TUNNEL,
+    )
+    print("Interactive server active. Run `APP.state.tunnel.stop(); _CASSIEL_SERVER.should_exit = True` when finished.")
 else:
+    launch_notebook_panel(
+        app=APP,
+        backend=BACKEND,
+        db=DB,
+        auth=AUTH,
+        config=CONFIG,
+        base_url=BASE_HTTP_URL,
+        admin_password=NOTEBOOK_ADMIN_PASSWORD,
+        embed_colab_iframe=False,
+        auto_start_tunnel=False,
+    )
     APP.state.tunnel.stop()
     if globals().get("_CASSIEL_SERVER") is not None:
         _CASSIEL_SERVER.should_exit = True

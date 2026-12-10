@@ -69,13 +69,13 @@
    - *(Optional)* **Add-ons → Secrets → Add `HF_TOKEN`** (from [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)) to remove Hub rate-limit warnings.
 3. **Click `Run All`:**
    - Wait for Section 08 (`Model Loading`, ~2 min on first run; instant local load on cached restarts).
-   - Section 15 displays the **Notebook Control Plane** card with:
-     - **External API URL:** `https://<random-id>.trycloudflare.com/v1`
-     - **Web Dashboard URL:** `https://<random-id>.trycloudflare.com` *(open without `/v1` in your browser)*
-     - **Admin Password** & inline **AI Chat / API Keys / Gateway & Harness** tabs.
+   - At the **very bottom of the notebook (Section 24)**, the **Notebook Control Plane** card displays everything in one place:
+     - **DeepSeek Harness Ready-to-Copy Table:** `Provider ID` (`cassiel-local`), `Display name`, `Base URL` (`https://<random-id>.trycloudflare.com/v1`), `API protocol`, **one-time `sk-cassiel-...` session API key**, `Model ID`, recommended `Context window` (`8192`), and recommended `Max output tokens` (`4096`)
+     - **Web Dashboard URL** (`https://<random-id>.trycloudflare.com` without `/v1`) & **Admin Password**
+     - **Interactive Tabs:** **AI Chat** · **API Keys** · **Gateway & Harness**
 4. **If you stop & restart a session later:**
    - Click **Run All** (with Persistence enabled, cached wheels & weights skip re-downloading).
-   - If only the tunnel dropped while the session is still alive, re-run **Section 15** or click **Start Quick Tunnel**.
+   - If only the tunnel dropped while the session is still alive, re-run **Section 24** (or click **Start Quick Tunnel** in **Gateway & Harness**).
 
 <img src="assets/icons/book.svg" width="16" height="16" align="absmiddle" alt="" /> Full guide: [docs/KAGGLE_SETUP.md](docs/KAGGLE_SETUP.md)
 
@@ -90,7 +90,7 @@
 3. *(Optional)* Add `HF_TOKEN` in Colab's **Secrets** sidebar (<img src="assets/icons/key.svg" width="14" height="14" align="absmiddle" alt="" />).
 4. Click **Runtime → Run all**:
    - **One-Time Cache:** Cell 02 mounts Google Drive automatically (`USE_GOOGLE_DRIVE_CACHE = True`) and stores weights (`MyDrive/cassiel_hf_cache`) + wheels (`MyDrive/cassiel_wheels`) when `≥ 17.5 GiB` is free. *(Credentials and `cassiel.db` stay out of Drive for security.)*
-   - **Embedded UI:** Section 15 embeds the full shadcn Web Dashboard directly inside the notebook cell alongside the inline **AI Chat** and **API Keys** tabs.
+   - **Embedded UI:** Section 24 (bottom cell) embeds the full shadcn Web Dashboard directly inside the notebook cell alongside the DeepSeek Harness copy table and inline **AI Chat** / **API Keys** tabs.
    - **Policy Note:** Free Colab prohibits external web-service hosting/proxies (`127.0.0.1` is in-notebook only). Set `COLAB_PAID_PLAN_AUTHORIZED = True` in Cell 02 only if you are on a paid Colab plan permitting external endpoints.
 
 <img src="assets/icons/book.svg" width="16" height="16" align="absmiddle" alt="" /> Full guide: [docs/COLAB_SETUP.md](docs/COLAB_SETUP.md)

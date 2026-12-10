@@ -90,18 +90,27 @@ def render_static_summary_html(
     admin_password_hint: str,
     keys: List[Dict[str, Any]],
     environment: str = "local",
+    session_api_key_hint: Optional[str] = None,
+    context_limit: int = 8192,
+    max_output_tokens: int = 4096,
+    max_model_context: int = 40960,
 ) -> str:
-    """Build clean shadcn dark card for static/batch and interactive notebook outputs."""
+    """Build clean shadcn dark card including full DeepSeek Harness configuration details."""
     is_remote = environment in {"kaggle", "colab"}
     if public_url:
-        external_endpoint = f"{public_url}/v1"
+        external_v1 = f"{public_url}/v1"
+        dashboard_url = public_url
         external_badge = "<span style='color:#34d399;font-size:12px;'>Public HTTPS active</span>"
     elif is_remote:
-        external_endpoint = "Tunnel offline — external desktop apps cannot reach 127.0.0.1"
+        external_v1 = "Tunnel offline — external desktop apps cannot reach 127.0.0.1"
+        dashboard_url = base_url
         external_badge = "<span style='color:#fbbf24;font-size:12px;'>Local-only mode</span>"
     else:
-        external_endpoint = f"{base_url}/v1"
+        external_v1 = f"{base_url}/v1"
+        dashboard_url = base_url
         external_badge = "<span style='color:#34d399;font-size:12px;'>Localhost active</span>"
+
+    api_key_display = session_api_key_hint or "Generate in API Keys tab below (sk-cassiel-...)"
 
     rows_html = "".join(
         f"<tr>"
@@ -114,7 +123,7 @@ def render_static_summary_html(
     ) or "<tr><td colspan='4' style='padding:10px;color:#a1a1aa;'>No API keys issued yet.</td></tr>"
 
     return f"""
-    <div style="background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:10px;padding:18px;font-family:Inter,system-ui,sans-serif;max-width:940px;">
+    <div style="background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:10px;padding:18px;font-family:Inter,system-ui,sans-serif;max-width:960px;">
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #27272a;padding-bottom:12px;margin-bottom:14px;">
         <div>
           <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#38bdf8;margin-right:8px;"></span>
@@ -129,24 +138,67 @@ def render_static_summary_html(
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px;font-size:13px;">
         <div style="background:#0c0c0f;border:1px solid #27272a;border-radius:8px;padding:12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="color:#a1a1aa;font-size:12px;">External API URL (DeepSeek Harness / Desktop)</span>
+            <span style="color:#a1a1aa;font-size:12px;">Web Dashboard URL</span>
             {external_badge}
           </div>
-          <div style="font-family:monospace;color:#fafafa;word-break:break-all;margin-top:6px;">{html.escape(external_endpoint)}</div>
+          <div style="margin-top:6px;">
+            <a href="{html.escape(dashboard_url)}" target="_blank" style="font-family:monospace;color:#7dd3fc;word-break:break-all;text-decoration:none;">{html.escape(dashboard_url)}</a>
+          </div>
+          <div style="margin-top:6px;color:#a1a1aa;font-size:12px;">
+            Admin Password: <code style="color:#fafafa;background:#18181b;padding:2px 6px;border-radius:4px;">{html.escape(admin_password_hint)}</code>
+          </div>
         </div>
         <div style="background:#0c0c0f;border:1px solid #27272a;border-radius:8px;padding:12px;">
           <div style="color:#a1a1aa;font-size:12px;">Loaded Model Repository</div>
           <div style="font-family:monospace;margin-top:6px;color:#e4e4e7;">{html.escape(resolved_repo)}</div>
+          <div style="margin-top:6px;color:#a1a1aa;font-size:12px;">
+            Active Context Limit: <code style="color:#fafafa;">{int(context_limit)}</code> · Arch Max: <code style="color:#fafafa;">{int(max_model_context)}</code>
+          </div>
         </div>
       </div>
 
-      <div style="background:#0c0c0f;border:1px solid #27272a;border-radius:8px;padding:12px;margin-bottom:12px;font-size:13px;">
-        <div style="color:#a1a1aa;font-size:12px;margin-bottom:4px;">Web Dashboard &amp; Admin Credentials</div>
-        <div>
-          Dashboard URL: <a href="{html.escape(public_url or base_url)}" target="_blank" style="color:#7dd3fc;background:#18181b;padding:2px 6px;border-radius:4px;text-decoration:none;">{html.escape(public_url or base_url)}</a>
-          <span style="margin:0 8px;color:#3f3f46;">|</span>
-          Admin Password: <code style="color:#7dd3fc;background:#18181b;padding:2px 6px;border-radius:4px;">{html.escape(admin_password_hint)}</code>
+      <!-- DeepSeek Harness Complete Setup Table -->
+      <div style="background:#0c0c0f;border:1px solid rgba(56,189,248,0.32);border-radius:8px;padding:12px;margin-bottom:12px;font-size:13px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong style="font-size:13px;color:#fafafa;">DeepSeek Harness Configuration (Settings → Models → Add custom provider)</strong>
+          <span style="font-size:11.5px;color:#7dd3fc;">Copy values below</span>
         </div>
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;text-align:left;">
+          <tbody>
+            <tr>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;color:#a1a1aa;width:220px;">Provider ID</td>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;font-family:monospace;color:#fafafa;">cassiel-local</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;color:#a1a1aa;">Display name</td>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;font-family:monospace;color:#fafafa;">Cassiel Local AI</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;color:#a1a1aa;">Base URL</td>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;font-family:monospace;color:#7dd3fc;word-break:break-all;">{html.escape(external_v1)}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;color:#a1a1aa;">API protocol</td>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;font-family:monospace;color:#fafafa;">OpenAI Chat Completions (openai-completions)</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;color:#a1a1aa;">API key (shown once)</td>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;font-family:monospace;color:#34d399;word-break:break-all;user-select:all;">{html.escape(api_key_display)}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;color:#a1a1aa;">Model ID</td>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;font-family:monospace;color:#fafafa;">{html.escape(model_id)}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;color:#a1a1aa;">Context window (recommended)</td>
+              <td style="padding:6px 10px;border-bottom:1px solid #27272a;font-family:monospace;color:#fafafa;">{int(context_limit)} <span style="color:#a1a1aa;font-family:Inter,sans-serif;">(model max {int(max_model_context)})</span></td>
+            </tr>
+            <tr>
+              <td style="padding:6px 10px;color:#a1a1aa;">Max output tokens (recommended)</td>
+              <td style="padding:6px 10px;font-family:monospace;color:#fafafa;">{int(max_output_tokens)}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <div style="background:#0c0c0f;border:1px solid #27272a;border-radius:8px;padding:12px;font-size:13px;">
@@ -177,8 +229,9 @@ def launch_notebook_panel(
     auto_start_tunnel: bool = True,
 ) -> None:
     """
-    Display a clean shadcn-styled status card, inline Colab Web Dashboard iframe (when on Colab),
-    and interactive Chatbot + API Key Manager + Gateway/Harness tabs inside the notebook.
+    Display the shadcn Control Plane card (with full DeepSeek Harness settings),
+    inline Colab Web Dashboard iframe (when on Colab), and interactive
+    AI Chat + API Keys + Gateway/Harness tabs at the bottom of the notebook.
     """
     from IPython.display import HTML, display
     from src.runtime.environment import evaluate_tunnel_policy
@@ -190,8 +243,21 @@ def launch_notebook_panel(
         if permitted and not app.state.tunnel.status().online:
             app.state.tunnel.start(wait_seconds=20.0)
 
+    # In interactive mode only, mint a ready-to-use session API key once if none exists in memory
+    session_key_hint: Optional[str] = None
+    if not batch_mode:
+        if not getattr(app.state, "interactive_session_key", None):
+            issued = auth.create_api_key("deepseek-harness-session")
+            app.state.interactive_session_key = issued["api_key"]
+        session_key_hint = app.state.interactive_session_key
+    else:
+        session_key_hint = "(masked in batch logs)"
+
     tunnel_st = app.state.tunnel.status()
     pw_hint = "(masked in batch logs)" if batch_mode else (admin_password or "(existing DB password)")
+    saved_settings = db.get_all_settings()
+    active_ctx = int(saved_settings.get("context_limit", config.context_limit))
+    rec_out_tokens = min(4096, max(512, active_ctx // 2))
 
     display(
         HTML(
@@ -203,6 +269,10 @@ def launch_notebook_panel(
                 admin_password_hint=pw_hint,
                 keys=db.list_api_keys(),
                 environment=app.state.paths.env_name,
+                session_api_key_hint=session_key_hint,
+                context_limit=active_ctx,
+                max_output_tokens=rec_out_tokens,
+                max_model_context=model_st.max_context_length,
             )
         )
     )
@@ -451,7 +521,7 @@ def launch_notebook_panel(
                     "border-radius:8px;padding:10px 12px;margin-bottom:10px;color:#fbbf24;font-size:12.5px;'>"
                     "<strong>Why 127.0.0.1:8000 fails in DeepSeek Harness on your PC:</strong> "
                     "127.0.0.1 only works inside this remote container. Desktop apps need an active HTTPS tunnel URL "
-                    "(permitted on Kaggle Interactive via Start Quick Tunnel, or paid Colab plans)."
+                    "(enabled automatically on Kaggle Interactive, or on paid Colab plans)."
                     "</div>"
                 )
             dsh = json.dumps(
@@ -460,7 +530,9 @@ def launch_notebook_panel(
                     "name": "Cassiel Local AI",
                     "protocol": "openai-completions",
                     "baseUrl": f"{external_url}/v1",
-                    "apiKey": "sk-cassiel-YOUR-GENERATED-KEY",
+                    "apiKey": session_key_hint or "sk-cassiel-YOUR-GENERATED-KEY",
+                    "contextWindow": active_ctx,
+                    "maxOutputTokens": rec_out_tokens,
                     "models": [{"id": model_st.public_model_id, "name": "Qwen3 8B Abliterated"}],
                 },
                 indent=2,

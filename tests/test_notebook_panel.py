@@ -38,14 +38,21 @@ def test_batch_detection_and_static_panel_html(tmp_path: Path) -> None:
 
     html_out = render_static_summary_html(
         base_url="http://127.0.0.1:8000",
-        public_url=None,
+        public_url="https://demo-cassiel.trycloudflare.com",
         model_id="qwen3-8b-abliterated",
         resolved_repo="huihui-ai/Huihui-Qwen3-8B-abliterated-v2",
         admin_password_hint="masked",
         keys=db.list_api_keys(),
         environment="kaggle",
+        session_api_key_hint="(masked in batch logs)",
+        context_limit=8192,
+        max_output_tokens=4096,
+        max_model_context=40960,
     )
     assert "Cassiel Local AI" in html_out
     assert "panel-test-key" in html_out
-    assert "Tunnel offline" in html_out
+    assert "cassiel-local" in html_out
+    assert "https://demo-cassiel.trycloudflare.com/v1" in html_out
+    assert "8192" in html_out
+    assert "4096" in html_out
     assert issued["api_key"] not in html_out  # Never leak plaintext key in summary HTML
