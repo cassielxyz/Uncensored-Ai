@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#09090b" />
+  <title>Cassiel Local AI — Gateway &amp; Control Plane</title>
+  <link rel="stylesheet" href="/assets/tokens.css" />
+  <link rel="stylesheet" href="/assets/app.css" />
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to content</a>
+
+  <!-- Admin Authentication Gate -->
+  <section id="auth-gate" class="auth-screen" aria-label="Administrator Sign In">
+    <div class="auth-card">
+      <div class="brand-mark">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span translate="no">Cassiel Local AI</span>
+      </div>
+      <div>
+        <h1 class="page-title" style="font-size:18px;">Unlock Control Plane</h1>
+        <p class="card-description">
+          Enter the administrator password from your notebook startup card to manage API keys, chat, and runtime telemetry.
+        </p>
+      </div>
+      <form id="login-form" class="field-group">
+        <div class="field">
+          <label for="admin-password-input">Administrator Password</label>
+          <input
+            id="admin-password-input"
+            name="password"
+            type="password"
+            class="input"
+            autocomplete="current-password"
+            placeholder="Enter administrator password…"
+            required
+          />
+        </div>
+        <div id="login-error" class="alert alert-destructive" role="alert" hidden></div>
+        <button id="login-submit-btn" type="submit" class="btn btn-primary" style="width:100%;">
+          Sign In
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Main Dashboard Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-header">
+        <div class="brand-mark">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span translate="no">Cassiel Local AI</span>
+        </div>
+        <span id="env-badge" class="badge mono" translate="no">local</span>
+      </div>
+
+      <div class="separator" role="separator"></div>
+
+      <nav class="nav-list" aria-label="Dashboard Sections">
+        <div class="sidebar-group-label">Workspace</div>
+        <button type="button" class="nav-btn" data-page="overview" aria-current="page">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          Overview
+        </button>
+        <button type="button" class="nav-btn" data-page="playground">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          AI Playground
+        </button>
+
+        <div class="sidebar-group-label" style="margin-top:8px;">Developer</div>
+        <button type="button" class="nav-btn" data-page="keys">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+          API Keys
+        </button>
+        <button type="button" class="nav-btn" data-page="docs">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          API &amp; DeepSeek Harness
+        </button>
+
+        <div class="sidebar-group-label" style="margin-top:8px;">System</div>
+        <button type="button" class="nav-btn" data-page="analytics">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          Analytics
+        </button>
+        <button type="button" class="nav-btn" data-page="settings">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Settings
+        </button>
+      </nav>
+
+      <div class="separator" role="separator"></div>
+
+      <div class="sidebar-footer">
+        <button id="refresh-btn" type="button" class="btn btn-sm">Refresh Telemetry</button>
+        <button id="logout-btn" type="button" class="btn btn-sm">Sign Out</button>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            id="mobile-menu-btn"
+            type="button"
+            class="btn btn-sm mobile-menu-btn"
+            aria-label="Toggle navigation menu"
+            aria-expanded="false"
+          >
+            Menu
+          </button>
+          <h1 id="page-heading" class="page-title">Overview</h1>
+        </div>
+        <div class="topbar-meta">
+          <span id="model-status-pill" class="badge">Checking model…</span>
+          <span id="tunnel-status-pill" class="badge">Tunnel offline</span>
+        </div>
+      </header>
+
+      <main id="main-content" class="main-content">
+        <!-- OVERVIEW PAGE -->
+        <section id="page-overview" class="stack-md" data-section="overview">
+          <div class="grid-4">
+            <div class="card">
+              <div class="stat-label">Model Status</div>
+              <div id="ov-model-state" class="stat-value">—</div>
+              <div id="ov-model-repo" class="stat-sub mono truncate" translate="no">—</div>
+            </div>
+            <div class="card">
+              <div class="stat-label">GPU &amp; VRAM</div>
+              <div id="ov-gpu-summary" class="stat-value tabular">—</div>
+              <div id="ov-gpu-detail" class="stat-sub truncate">—</div>
+            </div>
+            <div class="card">
+              <div class="stat-label">System RAM &amp; Disk</div>
+              <div id="ov-ram-summary" class="stat-value tabular">—</div>
+              <div id="ov-disk-detail" class="stat-sub">—</div>
+            </div>
+            <div class="card">
+              <div class="stat-label">API Requests</div>
+              <div id="ov-total-requests" class="stat-value tabular">0</div>
+              <div id="ov-req-breakdown" class="stat-sub tabular">0 ok · 0 failed</div>
+            </div>
+          </div>
+
+          <div class="grid-4">
+            <div class="card">
+              <div class="stat-label">Tokens Generated</div>
+              <div id="ov-total-tokens" class="stat-value tabular">0</div>
+              <div id="ov-token-split" class="stat-sub tabular">0 prompt · 0 completion</div>
+            </div>
+            <div class="card">
+              <div class="stat-label">Active API Keys</div>
+              <div id="ov-active-keys" class="stat-value tabular">0</div>
+              <div class="stat-sub">Hashed SHA-256 credentials</div>
+            </div>
+            <div class="card">
+              <div class="stat-label">Avg Response Time</div>
+              <div id="ov-avg-latency" class="stat-value tabular">0 ms</div>
+              <div id="ov-uptime" class="stat-sub tabular">Uptime 0s</div>
+            </div>
+            <div class="card">
+              <div class="stat-label">Gateway Endpoint</div>
+              <div id="ov-base-url" class="mono truncate" style="font-size:12.5px;" translate="no">—</div>
+              <div class="row-wrap">
+                <button id="copy-base-url-btn" type="button" class="btn btn-sm">Copy URL</button>
+                <button id="load-model-btn" type="button" class="btn btn-sm btn-primary">Load Model</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Recent API Activity</h2>
+                <p class="card-description">Latest authenticated completions and health checks recorded in SQLite.</p>
+              </div>
+              <span class="badge tabular" id="ov-recent-count">0 entries</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Key</th>
+                    <th>Endpoint</th>
+                    <th>Model</th>
+                    <th>Tokens</th>
+                    <th>Latency</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="ov-recent-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- PLAYGROUND PAGE -->
+        <section id="page-playground" data-section="playground" hidden>
+          <div class="playground-layout">
+            <aside class="chat-sessions" aria-label="Conversations">
+              <button id="new-chat-btn" type="button" class="btn btn-primary btn-sm" style="width:100%;">
+                New Conversation
+              </button>
+              <button id="clear-chat-btn" type="button" class="btn btn-sm" style="width:100%;">
+                Clear Current
+              </button>
+              <div class="separator" role="separator"></div>
+              <div id="session-list" class="stack-sm"></div>
+            </aside>
+
+            <div class="chat-main">
+              <div class="chat-controls">
+                <div class="row-wrap">
+                  <div class="field" style="flex-direction:row; align-items:center; gap:6px;">
+                    <label for="pg-model-select" style="font-size:12px; color:var(--muted-foreground);">Model</label>
+                    <select id="pg-model-select" class="select" style="width:auto; min-width:180px; height:32px; min-height:32px;" translate="no">
+                      <option value="qwen3-8b-abliterated">qwen3-8b-abliterated</option>
+                    </select>
+                  </div>
+                  <div class="field" style="flex-direction:row; align-items:center; gap:6px;">
+                    <label for="pg-temp-input" style="font-size:12px; color:var(--muted-foreground);">Temp</label>
+                    <input id="pg-temp-input" type="number" class="input tabular" style="width:68px; min-height:32px;" min="0" max="2" step="0.05" value="0.6" />
+                  </div>
+                  <div class="field" style="flex-direction:row; align-items:center; gap:6px;">
+                    <label for="pg-max-tokens-input" style="font-size:12px; color:var(--muted-foreground);">Max</label>
+                    <input id="pg-max-tokens-input" type="number" class="input tabular" style="width:84px; min-height:32px;" min="16" max="8192" step="64" value="1024" />
+                  </div>
+                </div>
+                <label class="row-wrap" style="font-size:12.5px; color:var(--muted-foreground); cursor:pointer;">
+                  <input id="pg-thinking-toggle" type="checkbox" checked />
+                  Thinking trace
+                </label>
+              </div>
+
+              <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+              <form id="chat-form" class="chat-composer">
+                <label for="chat-input" class="sr-only">Message prompt</label>
+                <textarea
+                  id="chat-input"
+                  class="textarea"
+                  placeholder="Ask Cassiel to write code, debug architecture, or reason step-by-step…"
+                  rows="2"
+                ></textarea>
+                <div class="row-wrap" style="justify-content:space-between;">
+                  <span style="font-size:12px; color:var(--muted-foreground);">
+                    Enter to send · Shift+Enter for newline
+                  </span>
+                  <div class="row-wrap">
+                    <button id="regenerate-btn" type="button" class="btn btn-sm">Regenerate</button>
+                    <button id="stop-gen-btn" type="button" class="btn btn-destructive btn-sm" hidden>Stop</button>
+                    <button id="send-chat-btn" type="submit" class="btn btn-primary btn-sm">Send Message</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- API KEYS PAGE -->
+        <section id="page-keys" class="stack-md" data-section="keys" hidden>
+          <div id="new-key-banner" class="alert" role="status" aria-live="polite" hidden>
+            <div class="row-wrap" style="justify-content:space-between;">
+              <div>
+                <strong>API Key Created — Copy It Now</strong>
+                <div style="font-size:12.5px; color:var(--muted-foreground); margin-top:2px;">
+                  Plaintext keys are never stored. Once dismissed, this token cannot be retrieved again.
+                </div>
+              </div>
+              <div class="row-wrap">
+                <button id="copy-new-key-btn" type="button" class="btn btn-primary btn-sm">Copy Key</button>
+                <button id="dismiss-new-key-btn" type="button" class="btn btn-sm">Dismiss</button>
+              </div>
+            </div>
+            <pre id="new-key-value" class="mono" style="margin:10px 0 0; padding:10px; background:var(--background); border:1px solid var(--border); border-radius:var(--radius-sm); overflow-x:auto;" translate="no"></pre>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Create API Key</h2>
+                <p class="card-description">Mint an OpenAI-compatible bearer token (`sk-cassiel-*`) with optional limits.</p>
+              </div>
+            </div>
+            <form id="create-key-form" class="grid-4">
+              <div class="field">
+                <label for="key-name-input">Key Name</label>
+                <input id="key-name-input" type="text" class="input" placeholder="DeepSeek Harness…" required />
+              </div>
+              <div class="field">
+                <label for="key-expiry-input">Expiry (days)</label>
+                <input id="key-expiry-input" type="number" class="input tabular" min="1" max="3650" placeholder="No expiry…" />
+              </div>
+              <div class="field">
+                <label for="key-req-limit-input">Request Quota</label>
+                <input id="key-req-limit-input" type="number" class="input tabular" min="1" placeholder="Unlimited…" />
+              </div>
+              <div class="field">
+                <label for="key-tok-limit-input">Token Budget</label>
+                <input id="key-tok-limit-input" type="number" class="input tabular" min="100" placeholder="Unlimited…" />
+              </div>
+              <div style="grid-column: 1 / -1;">
+                <button type="submit" class="btn btn-primary">Generate API Key</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Issued Keys</h2>
+                <p class="card-description">Only SHA-256 hashes and prefixes are stored in SQLite.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Prefix</th>
+                    <th>Status</th>
+                    <th>Requests</th>
+                    <th>Tokens</th>
+                    <th>Last Used</th>
+                    <th>Expires</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="keys-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- API DOCS & DEEPSEEK HARNESS PAGE -->
+        <section id="page-docs" class="stack-md" data-section="docs" hidden>
+          <div id="remote-url-warning" class="alert alert-warning" hidden>
+            <strong>External App Reachability Notice:</strong>
+            Desktop apps on your PC (such as DeepSeek Harness, Cline, or Roo Code) cannot connect to <code translate="no">127.0.0.1</code> inside a remote Kaggle or Colab container. To connect from your PC, enable a temporary HTTPS Quick Tunnel in <strong>Settings</strong> on a permitted runtime (for example, Kaggle Interactive with <code translate="no">CASSIEL_ALLOW_TUNNEL=1</code>).
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">DeepSeek Harness Custom Provider Setup</h2>
+                <p class="card-description">Enter these values in DeepSeek Harness → Settings → Models → Add custom provider.</p>
+              </div>
+              <span class="badge badge-sky">OpenAI Chat Completions</span>
+            </div>
+            <div class="grid-2">
+              <div class="stack-sm">
+                <div><strong>Provider ID:</strong> <code class="mono" translate="no">cassiel-local</code></div>
+                <div><strong>Display Name:</strong> <code class="mono" translate="no">Cassiel Local AI</code></div>
+                <div><strong>API Protocol:</strong> <code class="mono" translate="no">openai-completions</code></div>
+                <div><strong>Base URL:</strong> <code id="doc-base-v1" class="mono" translate="no">—</code></div>
+                <div><strong>Model ID:</strong> <code id="doc-model-id" class="mono" translate="no">qwen3-8b-abliterated</code></div>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span>Copyable Provider JSON</span>
+                  <button type="button" class="btn btn-sm copy-snippet-btn" data-target="snippet-dsh">Copy</button>
+                </div>
+                <pre id="snippet-dsh" translate="no"></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Python (Official OpenAI SDK)</h2>
+                <button type="button" class="btn btn-sm copy-snippet-btn" data-target="snippet-python">Copy</button>
+              </div>
+              <div class="code-block">
+                <pre id="snippet-python" translate="no"></pre>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">JavaScript / Node (Streaming SSE)</h2>
+                <button type="button" class="btn btn-sm copy-snippet-btn" data-target="snippet-js">Copy</button>
+              </div>
+              <div class="code-block">
+                <pre id="snippet-js" translate="no"></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">cURL (Non-Streaming &amp; Streaming)</h2>
+                <button type="button" class="btn btn-sm copy-snippet-btn" data-target="snippet-curl">Copy</button>
+              </div>
+              <div class="code-block">
+                <pre id="snippet-curl" translate="no"></pre>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">OpenCode / Cline / Roo Code / Continue</h2>
+                <button type="button" class="btn btn-sm copy-snippet-btn" data-target="snippet-clients">Copy</button>
+              </div>
+              <div class="code-block">
+                <pre id="snippet-clients" translate="no"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ANALYTICS PAGE -->
+        <section id="page-analytics" class="stack-md" data-section="analytics" hidden>
+          <div class="grid-4">
+            <div class="card">
+              <div class="stat-label">Total Requests</div>
+              <div id="an-total-req" class="stat-value tabular">0</div>
+            </div>
+            <div class="card">
+              <div class="stat-label">Total Tokens</div>
+              <div id="an-total-tok" class="stat-value tabular">0</div>
+            </div>
+            <div class="card">
+              <div class="stat-label">Average Latency</div>
+              <div id="an-avg-lat" class="stat-value tabular">0 ms</div>
+            </div>
+            <div class="card">
+              <div class="stat-label">Error Rate</div>
+              <div id="an-err-rate" class="stat-value tabular">0%</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Per-Key Usage Breakdown</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Key Name</th>
+                    <th>Prefix</th>
+                    <th>Status</th>
+                    <th>Requests</th>
+                    <th>Tokens</th>
+                    <th>Avg Latency</th>
+                    <th>Errors</th>
+                  </tr>
+                </thead>
+                <tbody id="an-per-key-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Request History</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Key</th>
+                    <th>Endpoint</th>
+                    <th>Prompt</th>
+                    <th>Completion</th>
+                    <th>Total</th>
+                    <th>Latency</th>
+                    <th>HTTP</th>
+                  </tr>
+                </thead>
+                <tbody id="an-history-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SETTINGS PAGE -->
+        <section id="page-settings" class="stack-md" data-section="settings" hidden>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Generation &amp; Rate-Limit Defaults</h2>
+                  <p class="card-description">Persisted in SQLite `app_settings` for API and Playground requests.</p>
+                </div>
+              </div>
+              <form id="settings-form" class="field-group">
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="set-temp">Default Temperature</label>
+                    <input id="set-temp" type="number" step="0.05" min="0" max="2" class="input tabular" />
+                  </div>
+                  <div class="field">
+                    <label for="set-top-p">Default Top-p</label>
+                    <input id="set-top-p" type="number" step="0.01" min="0.05" max="1" class="input tabular" />
+                  </div>
+                  <div class="field">
+                    <label for="set-top-k">Default Top-k</label>
+                    <input id="set-top-k" type="number" step="1" min="1" max="200" class="input tabular" />
+                  </div>
+                  <div class="field">
+                    <label for="set-max-tok">Default Max Tokens</label>
+                    <input id="set-max-tok" type="number" step="64" min="16" max="16384" class="input tabular" />
+                  </div>
+                  <div class="field">
+                    <label for="set-rep-pen">Repetition Penalty</label>
+                    <input id="set-rep-pen" type="number" step="0.05" min="0.5" max="2" class="input tabular" />
+                  </div>
+                  <div class="field">
+                    <label for="set-ctx-limit">Context Limit</label>
+                    <input id="set-ctx-limit" type="number" step="512" min="512" max="40960" class="input tabular" />
+                  </div>
+                  <div class="field">
+                    <label for="set-rpm">Rate Limit (RPM / key)</label>
+                    <input id="set-rpm" type="number" step="1" min="1" max="10000" class="input tabular" />
+                  </div>
+                  <div class="field" style="justify-content:flex-end;">
+                    <label class="row-wrap" style="cursor:pointer;">
+                      <input id="set-thinking" type="checkbox" />
+                      Default Thinking Mode
+                    </label>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Save Settings</button>
+              </form>
+            </div>
+
+            <div class="stack-md">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">External Tunnel &amp; Policy Status</h2>
+                    <p class="card-description">Temporary HTTPS tunnel (`trycloudflare.com`) for external apps.</p>
+                  </div>
+                  <span id="set-tunnel-badge" class="badge">Offline</span>
+                </div>
+                <p id="set-tunnel-note" style="margin:0; font-size:12.5px; color:var(--muted-foreground);"></p>
+                <div id="set-tunnel-url" class="mono truncate" style="font-size:12.5px;" translate="no">—</div>
+                <div class="row-wrap">
+                  <button id="tunnel-start-btn" type="button" class="btn btn-primary btn-sm">Start Quick Tunnel</button>
+                  <button id="tunnel-stop-btn" type="button" class="btn btn-sm">Stop Tunnel</button>
+                  <button id="tunnel-copy-btn" type="button" class="btn btn-sm">Copy URL</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">Rotate Administrator Password</h2>
+                </div>
+                <form id="password-form" class="field-group">
+                  <div class="field">
+                    <label for="cur-admin-pw">Current Password</label>
+                    <input id="cur-admin-pw" type="password" class="input" autocomplete="current-password" required />
+                  </div>
+                  <div class="field">
+                    <label for="new-admin-pw">New Password (min 10 chars)</label>
+                    <input id="new-admin-pw" type="password" class="input" autocomplete="new-password" minlength="10" required />
+                  </div>
+                  <button type="submit" class="btn">Update Password</button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Runtime &amp; Model Diagnostics</h2>
+            </div>
+            <div class="code-block">
+              <pre id="set-diagnostics-json" translate="no">{}</pre>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/assets/app.js"></script>
+</body>
+</html>

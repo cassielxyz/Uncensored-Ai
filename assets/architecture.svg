@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" width="1200" height="430" role="img" aria-label="Cassiel Local AI System Architecture">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#71717a"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="430" rx="14" fill="#09090b" stroke="#27272a" stroke-width="1.5"/>
+  <text x="36" y="40" fill="#fafafa" font-family="Inter, sans-serif" font-size="18" font-weight="600">System Architecture</text>
+  <text x="36" y="62" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="13">Self-contained FastAPI gateway, hashed SQLite auth, shadcn dashboard, and 4-bit NF4 GPU inference</text>
+
+  <!-- Column 1: Clients -->
+  <g transform="translate(36, 94)">
+    <rect width="230" height="296" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <text x="18" y="28" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">EXTERNAL CLIENTS</text>
+    <rect x="16" y="46" width="198" height="44" rx="7" fill="#18181b" stroke="#27272a"/>
+    <text x="28" y="73" fill="#fafafa" font-family="Inter, sans-serif" font-size="13.5" font-weight="500">DeepSeek Harness</text>
+
+    <rect x="16" y="102" width="198" height="44" rx="7" fill="#18181b" stroke="#27272a"/>
+    <text x="28" y="129" fill="#fafafa" font-family="Inter, sans-serif" font-size="13.5" font-weight="500">OpenAI Python / JS SDK</text>
+
+    <rect x="16" y="158" width="198" height="44" rx="7" fill="#18181b" stroke="#27272a"/>
+    <text x="28" y="185" fill="#fafafa" font-family="Inter, sans-serif" font-size="13.5" font-weight="500">Cline · Roo · OpenCode</text>
+
+    <rect x="16" y="214" width="198" height="58" rx="7" fill="#111114" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="28" y="239" fill="#7dd3fc" font-family="Inter, sans-serif" font-size="13" font-weight="600">Cassiel Web Dashboard</text>
+    <text x="28" y="258" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="11.5">Playground · Keys · Analytics</text>
+  </g>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="270" y1="242" x2="322" y2="242" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Column 2: Transport -->
+  <g transform="translate(328, 134)">
+    <rect width="196" height="216" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <text x="16" y="28" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="600">ACCESS LAYER</text>
+    <rect x="14" y="48" width="168" height="68" rx="7" fill="#18181b" stroke="#38bdf8" stroke-opacity="0.35"/>
+    <text x="24" y="72" fill="#fafafa" font-family="Inter, sans-serif" font-size="13" font-weight="600">Cloudflare Tunnel</text>
+    <text x="24" y="92" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11">HTTP/2 + Watchdog</text>
+    <text x="24" y="108" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="11">Kaggle Interactive</text>
+
+    <rect x="14" y="130" width="168" height="68" rx="7" fill="#18181b" stroke="#27272a"/>
+    <text x="24" y="154" fill="#fafafa" font-family="Inter, sans-serif" font-size="13" font-weight="600">Localhost / Iframe</text>
+    <text x="24" y="174" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11">127.0.0.1:8000</text>
+    <text x="24" y="190" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="11">Colab &amp; In-Notebook</text>
+  </g>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="528" y1="242" x2="580" y2="242" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Column 3: FastAPI Gateway -->
+  <g transform="translate(586, 94)">
+    <rect width="268" height="296" rx="10" fill="#0c0c0f" stroke="#38bdf8" stroke-opacity="0.45"/>
+    <text x="18" y="28" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">FASTAPI GATEWAY</text>
+
+    <rect x="16" y="46" width="236" height="58" rx="7" fill="#18181b" stroke="#27272a"/>
+    <text x="28" y="70" fill="#fafafa" font-family="Inter, sans-serif" font-size="13" font-weight="600">Auth &amp; Rate Limiter</text>
+    <text x="28" y="90" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11">Bearer sk-cassiel-* · RPM</text>
+
+    <rect x="16" y="116" width="236" height="68" rx="7" fill="#18181b" stroke="#27272a"/>
+    <text x="28" y="140" fill="#fafafa" font-family="Inter, sans-serif" font-size="13" font-weight="600">OpenAI /v1 Endpoints</text>
+    <text x="28" y="160" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11">/v1/chat/completions (SSE)</text>
+    <text x="28" y="176" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11">/v1/models · /v1/health</text>
+
+    <rect x="16" y="196" width="236" height="82" rx="7" fill="#111114" stroke="#27272a"/>
+    <text x="28" y="220" fill="#34d399" font-family="Inter, sans-serif" font-size="13" font-weight="600">SQLite Store (cassiel.db)</text>
+    <text x="28" y="240" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11">api_keys (SHA-256 only)</text>
+    <text x="28" y="258" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11">api_usage · scrypt admin</text>
+  </g>
+
+  <!-- Arrow 3 -> 4 -->
+  <line x1="858" y1="242" x2="910" y2="242" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Column 4: Inference Engine -->
+  <g transform="translate(916, 94)">
+    <rect width="248" height="296" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <text x="18" y="28" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">GPU INFERENCE ENGINE</text>
+
+    <rect x="16" y="46" width="216" height="72" rx="7" fill="#18181b" stroke="#27272a"/>
+    <text x="28" y="70" fill="#fafafa" font-family="Inter, sans-serif" font-size="13" font-weight="600">Transformers + BnB</text>
+    <text x="28" y="90" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11">4-bit NF4 · bfloat16</text>
+    <text x="28" y="106" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11">Semaphore(1) Queue</text>
+
+    <rect x="16" y="130" width="216" height="70" rx="7" fill="#18181b" stroke="#27272a"/>
+    <text x="28" y="154" fill="#fafafa" font-family="Inter, sans-serif" font-size="13" font-weight="600">Qwen3-8B Abliterated</text>
+    <text x="28" y="174" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11">v2 Ungated Auto-Fallback</text>
+    <text x="28" y="190" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11">enable_thinking toggle</text>
+
+    <rect x="16" y="212" width="216" height="66" rx="7" fill="#111114" stroke="#27272a"/>
+    <text x="28" y="236" fill="#fafafa" font-family="Inter, sans-serif" font-size="13" font-weight="600">One-Time Disk Cache</text>
+    <text x="28" y="256" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11">/kaggle/input · Persistence</text>
+    <text x="28" y="270" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="11">Google Drive HF_HOME</text>
+  </g>
+</svg>

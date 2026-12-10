@@ -1,0 +1,503 @@
+"""Interactive inline notebook panel (Chatbot, API Key Manager, Gateway/Harness) for Kaggle, Colab, and Jupyter."""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+from typing import Any, Dict, List, Optional
+
+from src.auth.security import AuthService
+from src.common.config import CassielConfig
+from src.database.db import DatabaseManager
+from src.inference.backend import GenerationParams, InferenceBackend
+
+
+SHADCN_WIDGET_CSS = """
+<style>
+.cassiel-widgets-scope .p-TabBar-tab,
+.cassiel-widgets-scope .lm-TabBar-tab {
+  min-width: 150px !important;
+  max-width: none !important;
+  width: auto !important;
+  padding: 6px 16px !important;
+  background: #111114 !important;
+  color: #a1a1aa !important;
+  border: 1px solid #27272a !important;
+  font-family: Inter, system-ui, sans-serif !important;
+  font-size: 13px !important;
+}
+.cassiel-widgets-scope .p-TabBar-tab.p-mod-current,
+.cassiel-widgets-scope .lm-TabBar-tab.lm-mod-current {
+  background: #18181b !important;
+  color: #fafafa !important;
+  border-top: 2px solid #38bdf8 !important;
+}
+.cassiel-widgets-scope .widget-tab-contents {
+  background: #09090b !important;
+  border: 1px solid #27272a !important;
+  border-radius: 0 0 8px 8px !important;
+  padding: 16px !important;
+}
+.cassiel-widgets-scope .widget-button {
+  border-radius: 6px !important;
+  font-family: Inter, system-ui, sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  border: 1px solid #27272a !important;
+  background: #18181b !important;
+  color: #fafafa !important;
+}
+.cassiel-widgets-scope .widget-button.mod-primary,
+.cassiel-widgets-scope .widget-button.mod-info {
+  background: #38bdf8 !important;
+  color: #09090b !important;
+  border-color: #38bdf8 !important;
+  font-weight: 600 !important;
+}
+.cassiel-widgets-scope .widget-button.mod-danger {
+  background: rgba(239, 68, 68, 0.14) !important;
+  color: #f87171 !important;
+  border-color: rgba(239, 68, 68, 0.35) !important;
+}
+.cassiel-widgets-scope .widget-text input,
+.cassiel-widgets-scope .widget-textarea textarea {
+  background: #0c0c0f !important;
+  color: #fafafa !important;
+  border: 1px solid #27272a !important;
+  border-radius: 6px !important;
+  padding: 6px 10px !important;
+}
+.cassiel-widgets-scope .widget-label {
+  color: #d4d4d8 !important;
+  font-size: 13px !important;
+}
+</style>
+"""
+
+
+def is_batch_execution() -> bool:
+    """Return True when running inside non-interactive Kaggle Batch commit."""
+    return os.environ.get("KAGGLE_KERNEL_RUN_TYPE", "").lower() == "batch"
+
+
+def render_static_summary_html(
+    base_url: str,
+    public_url: Optional[str],
+    model_id: str,
+    resolved_repo: str,
+    admin_password_hint: str,
+    keys: List[Dict[str, Any]],
+    environment: str = "local",
+) -> str:
+    """Build clean shadcn dark card for static/batch and interactive notebook outputs."""
+    is_remote = environment in {"kaggle", "colab"}
+    if public_url:
+        external_endpoint = f"{public_url}/v1"
+        external_badge = "<span style='color:#34d399;font-size:12px;'>Public HTTPS active</span>"
+    elif is_remote:
+        external_endpoint = "Tunnel offline — external desktop apps cannot reach 127.0.0.1"
+        external_badge = "<span style='color:#fbbf24;font-size:12px;'>Local-only mode</span>"
+    else:
+        external_endpoint = f"{base_url}/v1"
+        external_badge = "<span style='color:#34d399;font-size:12px;'>Localhost active</span>"
+
+    rows_html = "".join(
+        f"<tr>"
+        f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;'>{html.escape(str(k['key_name']))}</td>"
+        f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;font-family:monospace;'>{html.escape(str(k['key_prefix']))}</td>"
+        f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;'>{html.escape(str(k['status']))}</td>"
+        f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;'>{int(k.get('total_requests', 0))}</td>"
+        f"</tr>"
+        for k in keys
+    ) or "<tr><td colspan='4' style='padding:10px;color:#a1a1aa;'>No API keys issued yet.</td></tr>"
+
+    return f"""
+    <div style="background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:10px;padding:18px;font-family:Inter,system-ui,sans-serif;max-width:940px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #27272a;padding-bottom:12px;margin-bottom:14px;">
+        <div>
+          <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#38bdf8;margin-right:8px;"></span>
+          <strong style="font-size:15px;">Cassiel Local AI</strong>
+          <span style="color:#a1a1aa;font-size:12.5px;margin-left:8px;">Notebook Control Plane</span>
+        </div>
+        <span style="font-size:12px;padding:2px 10px;border-radius:999px;background:rgba(56,189,248,0.12);color:#7dd3fc;border:1px solid rgba(56,189,248,0.32);">
+          {html.escape(model_id)}
+        </span>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px;font-size:13px;">
+        <div style="background:#0c0c0f;border:1px solid #27272a;border-radius:8px;padding:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:#a1a1aa;font-size:12px;">External API URL (DeepSeek Harness / Desktop)</span>
+            {external_badge}
+          </div>
+          <div style="font-family:monospace;color:#fafafa;word-break:break-all;margin-top:6px;">{html.escape(external_endpoint)}</div>
+        </div>
+        <div style="background:#0c0c0f;border:1px solid #27272a;border-radius:8px;padding:12px;">
+          <div style="color:#a1a1aa;font-size:12px;">Loaded Model Repository</div>
+          <div style="font-family:monospace;margin-top:6px;color:#e4e4e7;">{html.escape(resolved_repo)}</div>
+        </div>
+      </div>
+
+      <div style="background:#0c0c0f;border:1px solid #27272a;border-radius:8px;padding:12px;margin-bottom:12px;font-size:13px;">
+        <div style="color:#a1a1aa;font-size:12px;margin-bottom:4px;">Web Dashboard &amp; Admin Credentials</div>
+        <div>
+          Dashboard URL: <a href="{html.escape(public_url or base_url)}" target="_blank" style="color:#7dd3fc;background:#18181b;padding:2px 6px;border-radius:4px;text-decoration:none;">{html.escape(public_url or base_url)}</a>
+          <span style="margin:0 8px;color:#3f3f46;">|</span>
+          Admin Password: <code style="color:#7dd3fc;background:#18181b;padding:2px 6px;border-radius:4px;">{html.escape(admin_password_hint)}</code>
+        </div>
+      </div>
+
+      <div style="background:#0c0c0f;border:1px solid #27272a;border-radius:8px;padding:12px;font-size:13px;">
+        <div style="color:#a1a1aa;font-size:12px;margin-bottom:8px;">Issued API Keys (Hashed in SQLite)</div>
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;text-align:left;">
+          <thead><tr style="background:#18181b;">
+            <th style="padding:7px 10px;color:#a1a1aa;border-bottom:1px solid #27272a;">Name</th>
+            <th style="padding:7px 10px;color:#a1a1aa;border-bottom:1px solid #27272a;">Prefix</th>
+            <th style="padding:7px 10px;color:#a1a1aa;border-bottom:1px solid #27272a;">Status</th>
+            <th style="padding:7px 10px;color:#a1a1aa;border-bottom:1px solid #27272a;">Requests</th>
+          </tr></thead>
+          <tbody>{rows_html}</tbody>
+        </table>
+      </div>
+    </div>
+    """
+
+
+def launch_notebook_panel(
+    app: Any,
+    backend: InferenceBackend,
+    db: DatabaseManager,
+    auth: AuthService,
+    config: CassielConfig,
+    base_url: str,
+    admin_password: str = "",
+    embed_colab_iframe: bool = True,
+    auto_start_tunnel: bool = True,
+) -> None:
+    """
+    Display a clean shadcn-styled status card, inline Colab Web Dashboard iframe (when on Colab),
+    and interactive Chatbot + API Key Manager + Gateway/Harness tabs inside the notebook.
+    """
+    from IPython.display import HTML, display
+    from src.runtime.environment import evaluate_tunnel_policy
+
+    model_st = backend.status()
+    batch_mode = is_batch_execution()
+    if auto_start_tunnel and not batch_mode:
+        permitted, _note = evaluate_tunnel_policy(app.state.paths.env_name)
+        if permitted and not app.state.tunnel.status().online:
+            app.state.tunnel.start(wait_seconds=20.0)
+
+    tunnel_st = app.state.tunnel.status()
+    pw_hint = "(masked in batch logs)" if batch_mode else (admin_password or "(existing DB password)")
+
+    display(
+        HTML(
+            render_static_summary_html(
+                base_url=base_url,
+                public_url=tunnel_st.public_url,
+                model_id=model_st.public_model_id,
+                resolved_repo=model_st.resolved_repo_id,
+                admin_password_hint=pw_hint,
+                keys=db.list_api_keys(),
+                environment=app.state.paths.env_name,
+            )
+        )
+    )
+
+    if batch_mode:
+        print("Batch execution detected: skipping blocking interactive widgets.")
+        return
+
+    # On Google Colab interactive sessions, embed the full shadcn Web Dashboard inline
+    if embed_colab_iframe:
+        try:
+            from google.colab import output as colab_output  # type: ignore
+
+            colab_output.serve_kernel_port_as_iframe(config.port, height=840)
+        except Exception:
+            pass
+
+    try:
+        import ipywidgets as widgets
+    except ImportError:
+        print("ipywidgets not installed; use the embedded Web Dashboard above.")
+        return
+
+    display(HTML(SHADCN_WIDGET_CSS))
+    chat_history: List[Dict[str, str]] = []
+
+    # --- Tab 1: AI Chat ---
+    chat_output = widgets.Output(
+        layout=widgets.Layout(
+            border="1px solid #27272a",
+            padding="12px",
+            height="320px",
+            overflow_y="auto",
+        )
+    )
+    system_box = widgets.Text(
+        value="You are Cassiel, a concise senior software engineer.",
+        description="System:",
+        layout=widgets.Layout(width="100%"),
+    )
+    temp_slider = widgets.FloatSlider(value=0.6, min=0.0, max=1.5, step=0.05, description="Temp:")
+    max_tok_input = widgets.IntText(value=512, description="Max tokens:", layout=widgets.Layout(width="200px"))
+    thinking_chk = widgets.Checkbox(value=model_st.supports_thinking_toggle, description="Thinking trace")
+    prompt_box = widgets.Textarea(
+        placeholder="Ask Cassiel to write code, debug architecture, or reason step-by-step...",
+        layout=widgets.Layout(width="100%", height="84px"),
+    )
+    send_btn = widgets.Button(
+        description="Send Message",
+        button_style="info",
+        layout=widgets.Layout(width="160px", height="36px"),
+    )
+    clear_btn = widgets.Button(
+        description="Clear Chat",
+        layout=widgets.Layout(width="130px", height="36px"),
+    )
+
+    def _render_chat() -> None:
+        with chat_output:
+            chat_output.clear_output(wait=True)
+            if not chat_history:
+                display(
+                    HTML(
+                        "<div style='border:1px dashed #27272a;border-radius:8px;padding:24px;text-align:center;color:#a1a1aa;font-size:13px;'>"
+                        "No messages yet. Enter a prompt below and click Send Message."
+                        "</div>"
+                    )
+                )
+                return
+            blocks = []
+            for msg in chat_history:
+                is_user = msg["role"] == "user"
+                bg = "#141922" if is_user else "#18181b"
+                border = "rgba(56,189,248,0.32)" if is_user else "#27272a"
+                label = "You" if is_user else "Cassiel"
+                color = "#7dd3fc" if is_user else "#fafafa"
+                body = html.escape(msg["content"]).replace("\n", "<br/>")
+                blocks.append(
+                    f"<div style='background:{bg};border:1px solid {border};border-radius:8px;padding:10px 12px;margin-bottom:8px;'>"
+                    f"<div style='font-size:11.5px;font-weight:600;color:{color};margin-bottom:4px;'>{label}</div>"
+                    f"<div style='font-size:13.5px;font-family:Inter,system-ui,sans-serif;color:#fafafa;'>{body}</div>"
+                    f"</div>"
+                )
+            display(HTML("".join(blocks)))
+
+    def _on_send(_btn: Any) -> None:
+        text = prompt_box.value.strip()
+        if not text:
+            return
+        send_btn.disabled = True
+        chat_history.append({"role": "user", "content": text})
+        prompt_box.value = ""
+        _render_chat()
+
+        messages = [{"role": "system", "content": system_box.value.strip()}] + chat_history
+        params = GenerationParams(
+            temperature=float(temp_slider.value),
+            max_new_tokens=max(16, int(max_tok_input.value)),
+            enable_thinking=bool(thinking_chk.value),
+        )
+        reply_chunks: List[str] = []
+        try:
+            for chunk in backend.stream_generate(messages, params):
+                if chunk.delta_text:
+                    reply_chunks.append(chunk.delta_text)
+            reply_text = "".join(reply_chunks)
+        except Exception as exc:
+            reply_text = f"[Generation error: {exc}]"
+        chat_history.append({"role": "assistant", "content": reply_text})
+        _render_chat()
+        send_btn.disabled = False
+
+    def _on_clear(_btn: Any) -> None:
+        chat_history.clear()
+        _render_chat()
+
+    send_btn.on_click(_on_send)
+    clear_btn.on_click(_on_clear)
+    _render_chat()
+
+    chat_tab = widgets.VBox(
+        [
+            system_box,
+            widgets.HBox([temp_slider, max_tok_input, thinking_chk], layout=widgets.Layout(gap="12px")),
+            chat_output,
+            prompt_box,
+            widgets.HBox([send_btn, clear_btn], layout=widgets.Layout(gap="8px")),
+        ],
+        layout=widgets.Layout(gap="10px"),
+    )
+
+    # --- Tab 2: API Keys ---
+    key_name_in = widgets.Text(value="deepseek-harness", description="Key Name:", layout=widgets.Layout(width="320px"))
+    key_exp_in = widgets.IntText(value=30, description="Expiry days:", layout=widgets.Layout(width="220px"))
+    key_req_lim = widgets.IntText(value=0, description="Req limit:", layout=widgets.Layout(width="220px"))
+    key_tok_lim = widgets.IntText(value=0, description="Tok limit:", layout=widgets.Layout(width="220px"))
+    mint_btn = widgets.Button(
+        description="Generate API Key",
+        button_style="info",
+        layout=widgets.Layout(width="180px", height="36px"),
+    )
+    revoke_id_in = widgets.IntText(value=0, description="Key ID:", layout=widgets.Layout(width="220px"))
+    revoke_btn = widgets.Button(
+        description="Revoke Key",
+        button_style="danger",
+        layout=widgets.Layout(width="140px", height="36px"),
+    )
+    keys_out = widgets.Output()
+
+    def _refresh_keys(new_plaintext: Optional[str] = None) -> None:
+        with keys_out:
+            keys_out.clear_output(wait=True)
+            if new_plaintext:
+                display(
+                    HTML(
+                        f"<div style='background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.35);border-radius:8px;padding:12px;margin-bottom:10px;'>"
+                        f"<div style='font-size:12.5px;font-weight:600;color:#fafafa;margin-bottom:4px;'>New API Key (copy once — never stored in plaintext):</div>"
+                        f"<code style='user-select:all;font-size:13px;color:#7dd3fc;'>{html.escape(new_plaintext)}</code>"
+                        f"</div>"
+                    )
+                )
+            all_keys = db.list_api_keys()
+            rows = "".join(
+                f"<tr>"
+                f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;'>{k['id']}</td>"
+                f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;'>{html.escape(k['key_name'])}</td>"
+                f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;font-family:monospace;'>{html.escape(k['key_prefix'])}</td>"
+                f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;'>{html.escape(k['status'])}</td>"
+                f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;'>{k['total_requests']}</td>"
+                f"<td style='padding:7px 10px;border-bottom:1px solid #27272a;'>{k['total_tokens']}</td>"
+                f"</tr>"
+                for k in all_keys
+            ) or "<tr><td colspan='6' style='padding:10px;color:#a1a1aa;'>No keys issued yet.</td></tr>"
+            display(
+                HTML(
+                    f"<table style='width:100%;border-collapse:collapse;font-size:12.5px;text-align:left;border:1px solid #27272a;'>"
+                    f"<thead><tr style='background:#18181b;color:#a1a1aa;'>"
+                    f"<th style='padding:7px 10px;border-bottom:1px solid #27272a;'>ID</th>"
+                    f"<th style='padding:7px 10px;border-bottom:1px solid #27272a;'>Name</th>"
+                    f"<th style='padding:7px 10px;border-bottom:1px solid #27272a;'>Prefix</th>"
+                    f"<th style='padding:7px 10px;border-bottom:1px solid #27272a;'>Status</th>"
+                    f"<th style='padding:7px 10px;border-bottom:1px solid #27272a;'>Requests</th>"
+                    f"<th style='padding:7px 10px;border-bottom:1px solid #27272a;'>Tokens</th>"
+                    f"</tr></thead><tbody>{rows}</tbody></table>"
+                )
+            )
+
+    def _on_mint(_btn: Any) -> None:
+        name = key_name_in.value.strip() or "cassiel-client"
+        exp = int(key_exp_in.value) if int(key_exp_in.value) > 0 else None
+        req_lim = int(key_req_lim.value) if int(key_req_lim.value) > 0 else None
+        tok_lim = int(key_tok_lim.value) if int(key_tok_lim.value) > 0 else None
+        issued = auth.create_api_key(
+            key_name=name,
+            expires_in_days=exp,
+            request_limit=req_lim,
+            token_limit=tok_lim,
+        )
+        _refresh_keys(new_plaintext=issued["api_key"])
+
+    def _on_revoke(_btn: Any) -> None:
+        kid = int(revoke_id_in.value)
+        if kid > 0:
+            db.revoke_api_key(kid)
+        _refresh_keys()
+
+    mint_btn.on_click(_on_mint)
+    revoke_btn.on_click(_on_revoke)
+    _refresh_keys()
+
+    keys_tab = widgets.VBox(
+        [
+            widgets.HBox([key_name_in, key_exp_in], layout=widgets.Layout(gap="10px")),
+            widgets.HBox([key_req_lim, key_tok_lim, mint_btn], layout=widgets.Layout(gap="10px")),
+            widgets.HBox([revoke_id_in, revoke_btn], layout=widgets.Layout(gap="10px")),
+            keys_out,
+        ],
+        layout=widgets.Layout(gap="10px"),
+    )
+
+    # --- Tab 3: Gateway & Harness ---
+    start_tun_btn = widgets.Button(
+        description="Start Quick Tunnel",
+        button_style="info",
+        layout=widgets.Layout(width="180px", height="36px"),
+    )
+    stop_tun_btn = widgets.Button(
+        description="Stop Tunnel",
+        layout=widgets.Layout(width="140px", height="36px"),
+    )
+    gw_out = widgets.Output()
+
+    def _refresh_gw() -> None:
+        with gw_out:
+            gw_out.clear_output(wait=True)
+            tun = app.state.tunnel.status()
+            env_name = app.state.paths.env_name
+            is_remote = env_name in {"kaggle", "colab"}
+            external_url = tun.public_url or (
+                "https://START-TUNNEL-FIRST.trycloudflare.com" if is_remote else base_url
+            )
+            warning_html = ""
+            if is_remote and not tun.public_url:
+                warning_html = (
+                    "<div style='background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.35);"
+                    "border-radius:8px;padding:10px 12px;margin-bottom:10px;color:#fbbf24;font-size:12.5px;'>"
+                    "<strong>Why 127.0.0.1:8000 fails in DeepSeek Harness on your PC:</strong> "
+                    "127.0.0.1 only works inside this remote container. Desktop apps need an active HTTPS tunnel URL "
+                    "(permitted on Kaggle Interactive via Start Quick Tunnel, or paid Colab plans)."
+                    "</div>"
+                )
+            dsh = json.dumps(
+                {
+                    "id": "cassiel-local",
+                    "name": "Cassiel Local AI",
+                    "protocol": "openai-completions",
+                    "baseUrl": f"{external_url}/v1",
+                    "apiKey": "sk-cassiel-YOUR-GENERATED-KEY",
+                    "models": [{"id": model_st.public_model_id, "name": "Qwen3 8B Abliterated"}],
+                },
+                indent=2,
+            )
+            display(
+                HTML(
+                    f"{warning_html}"
+                    f"<div style='font-size:13px;color:#e4e4e7;'>"
+                    f"<p style='margin:0 0 6px;'><strong>Tunnel Policy:</strong> {html.escape(tun.policy_note)}</p>"
+                    f"<p style='margin:0 0 6px;'><strong>External Base URL:</strong> <code>{html.escape(external_url)}/v1</code></p>"
+                    f"<pre style='background:#060608;border:1px solid #27272a;color:#e4e4e7;padding:12px;border-radius:8px;overflow-x:auto;'>{html.escape(dsh)}</pre>"
+                    f"</div>"
+                )
+            )
+
+    def _on_start_tun(_btn: Any) -> None:
+        if app.state.paths.env_name == "kaggle":
+            os.environ["CASSIEL_ALLOW_TUNNEL"] = "1"
+        app.state.tunnel.start(wait_seconds=20.0)
+        _refresh_gw()
+
+    def _on_stop_tun(_btn: Any) -> None:
+        app.state.tunnel.stop()
+        _refresh_gw()
+
+    start_tun_btn.on_click(_on_start_tun)
+    stop_tun_btn.on_click(_on_stop_tun)
+    _refresh_gw()
+
+    gw_tab = widgets.VBox(
+        [widgets.HBox([start_tun_btn, stop_tun_btn], layout=widgets.Layout(gap="10px")), gw_out],
+        layout=widgets.Layout(gap="10px"),
+    )
+
+    tabs = widgets.Tab(children=[chat_tab, keys_tab, gw_tab])
+    tabs.set_title(0, "AI Chat")
+    tabs.set_title(1, "API Keys")
+    tabs.set_title(2, "Gateway & Harness")
+    tabs.add_class("cassiel-widgets-scope")
+    display(tabs)

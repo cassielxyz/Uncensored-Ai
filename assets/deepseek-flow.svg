@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 240" width="1200" height="240" role="img" aria-label="DeepSeek Harness Integration Flow">
+  <defs>
+    <marker id="flowArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="240" rx="14" fill="#09090b" stroke="#27272a" stroke-width="1.5"/>
+  <text x="32" y="38" fill="#fafafa" font-family="Inter, sans-serif" font-size="17" font-weight="600">DeepSeek Harness 4-Step Setup</text>
+
+  <!-- Step 1 -->
+  <g transform="translate(32, 62)">
+    <rect width="256" height="146" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <rect x="16" y="16" width="60" height="22" rx="11" fill="#18181b" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="27" y="31" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">STEP 1</text>
+    <text x="16" y="64" fill="#fafafa" font-family="Inter, sans-serif" font-size="14" font-weight="600">Run Kaggle Notebook</text>
+    <text x="16" y="88" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Enable T4 × 2 GPU + Internet</text>
+    <text x="16" y="108" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">and Run All interactively.</text>
+    <text x="16" y="132" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11.5">Auto-starts Quick Tunnel</text>
+  </g>
+  <line x1="294" y1="135" x2="326" y2="135" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#flowArrow)"/>
+
+  <!-- Step 2 -->
+  <g transform="translate(332, 62)">
+    <rect width="256" height="146" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <rect x="16" y="16" width="60" height="22" rx="11" fill="#18181b" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="27" y="31" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">STEP 2</text>
+    <text x="16" y="64" fill="#fafafa" font-family="Inter, sans-serif" font-size="14" font-weight="600">Mint API Key</text>
+    <text x="16" y="88" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Open API Keys tab in panel</text>
+    <text x="16" y="108" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">or Dashboard to generate key.</text>
+    <text x="16" y="132" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11.5">sk-cassiel-••••••••••••</text>
+  </g>
+  <line x1="594" y1="135" x2="626" y2="135" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#flowArrow)"/>
+
+  <!-- Step 3 -->
+  <g transform="translate(632, 62)">
+    <rect width="256" height="146" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <rect x="16" y="16" width="60" height="22" rx="11" fill="#18181b" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="27" y="31" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">STEP 3</text>
+    <text x="16" y="64" fill="#fafafa" font-family="Inter, sans-serif" font-size="14" font-weight="600">Add Custom Provider</text>
+    <text x="16" y="88" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">ID: cassiel-local</text>
+    <text x="16" y="108" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Protocol: OpenAI Completions</text>
+    <text x="16" y="132" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11.5">https://*.trycloudflare.com/v1</text>
+  </g>
+  <line x1="894" y1="135" x2="926" y2="135" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#flowArrow)"/>
+
+  <!-- Step 4 -->
+  <g transform="translate(932, 62)">
+    <rect width="236" height="146" rx="10" fill="#0c0c0f" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <rect x="16" y="16" width="60" height="22" rx="11" fill="#18181b" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="27" y="31" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">STEP 4</text>
+    <text x="16" y="64" fill="#fafafa" font-family="Inter, sans-serif" font-size="14" font-weight="600">Add Model &amp; Stream</text>
+    <text x="16" y="88" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Model: qwen3-8b-abliterated</text>
+    <text x="16" y="108" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Context: 8192 · Max: 4096</text>
+    <text x="16" y="132" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11.5">Live SSE Streaming Ready</text>
+  </g>
+</svg>

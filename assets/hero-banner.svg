@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 380" width="1280" height="380" role="img" aria-label="Cassiel Local AI Banner">
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#18181b" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="skyGlow" cx="82%" cy="28%" r="45%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#0ea5e9" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#09090b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accentLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="380" rx="16" fill="#09090b"/>
+  <rect width="1280" height="380" rx="16" fill="url(#grid)"/>
+  <rect width="1280" height="380" rx="16" fill="url(#skyGlow)"/>
+  <rect x="1" y="1" width="1278" height="378" rx="15" fill="none" stroke="#27272a" stroke-width="1.5"/>
+
+  <!-- Top Hairline Accent -->
+  <rect x="180" y="0" width="920" height="2" fill="url(#accentLine)"/>
+
+  <!-- Left Status Pill -->
+  <g transform="translate(64, 54)">
+    <rect width="276" height="30" rx="15" fill="#111114" stroke="#27272a"/>
+    <circle cx="18" cy="15" r="4.5" fill="#38bdf8"/>
+    <text x="32" y="19.5" fill="#d4d4d8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12.5" font-weight="500">
+      SELF-HOSTED AI GATEWAY · V1.0
+    </text>
+  </g>
+
+  <!-- Main Title -->
+  <text x="64" y="152" fill="#fafafa" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="56" font-weight="700" letter-spacing="-1.5">
+    Cassiel Local AI
+  </text>
+
+  <!-- Subtitle -->
+  <text x="64" y="196" fill="#a1a1aa" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="20" font-weight="400">
+    Uncensored Coding &amp; Reasoning LLM Gateway for Kaggle T4 × 2 &amp; Google Colab
+  </text>
+
+  <!-- Feature Pills -->
+  <g transform="translate(64, 240)" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5">
+    <rect x="0" y="0" width="212" height="34" rx="8" fill="#111114" stroke="#38bdf8" stroke-opacity="0.45"/>
+    <text x="16" y="21.5" fill="#7dd3fc">Qwen3-8B Abliterated</text>
+
+    <rect x="226" y="0" width="168" height="34" rx="8" fill="#111114" stroke="#27272a"/>
+    <text x="242" y="21.5" fill="#e4e4e7">OpenAI /v1 + SSE</text>
+
+    <rect x="408" y="0" width="174" height="34" rx="8" fill="#111114" stroke="#27272a"/>
+    <text x="424" y="21.5" fill="#e4e4e7">DeepSeek Harness</text>
+
+    <rect x="596" y="0" width="168" height="34" rx="8" fill="#111114" stroke="#27272a"/>
+    <text x="612" y="21.5" fill="#e4e4e7">4-bit NF4 · T4×2</text>
+  </g>
+
+  <!-- Right Telemetry Card -->
+  <g transform="translate(888, 62)">
+    <rect width="328" height="256" rx="12" fill="#0c0c0f" stroke="#27272a"/>
+    <text x="20" y="30" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12" font-weight="600">GATEWAY TELEMETRY</text>
+    <rect x="20" y="44" width="288" height="1" fill="#27272a"/>
+
+    <text x="20" y="74" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12">MODEL</text>
+    <text x="20" y="94" fill="#fafafa" font-family="JetBrains Mono, monospace" font-size="13">qwen3-8b-abliterated</text>
+
+    <text x="20" y="128" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12">ENDPOINTS</text>
+    <text x="20" y="148" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="13">/v1/chat/completions</text>
+
+    <text x="20" y="182" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12">AUTH &amp; SECURITY</text>
+    <text x="20" y="202" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="13">sk-cassiel-* (SHA-256)</text>
+
+    <rect x="20" y="220" width="288" height="22" rx="6" fill="#18181b"/>
+    <circle cx="34" cy="231" r="4" fill="#34d399"/>
+    <text x="46" y="235" fill="#d4d4d8" font-family="JetBrains Mono, monospace" font-size="11.5">Verified on Kaggle 2 × Tesla T4</text>
+  </g>
+
+  <!-- Bottom Caption -->
+  <text x="64" y="338" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="12">
+    github.com/cassielxyz/Uncensored-Ai · Apache-2.0 · One-Time Model Caching · Built-in Control Plane UI
+  </text>
+</svg>

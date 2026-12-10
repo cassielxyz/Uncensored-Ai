@@ -1,0 +1,50 @@
+# Credentials & Secrets
+.env
+.env.*
+*.env
+.kaggle/
+kaggle.json
+access_token
+access_token_cache.json
+credentials.json
+*secret*
+*token*
+!tokens.css
+!*_tokens.css
+
+# Databases & Runtime State
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+cassiel_data/
+
+# Logs & Temporary Outputs
+*.log
+logs/
+tmp/
+temp/
+kaggle/results/
+kaggle/executed/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Model Caches & Weights
+hf_cache/
+models_cache/
+*.safetensors
+*.bin
+*.gguf
+*.pt
+*.pth
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

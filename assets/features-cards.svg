@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" width="1200" height="220" role="img" aria-label="Cassiel Local AI Feature Highlights">
+  <rect width="1200" height="220" rx="14" fill="#09090b" stroke="#27272a" stroke-width="1.5"/>
+
+  <g transform="translate(24, 24)">
+    <rect width="270" height="172" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <circle cx="24" cy="30" r="6" fill="#38bdf8"/>
+    <text x="40" y="35" fill="#fafafa" font-family="Inter, sans-serif" font-size="14.5" font-weight="600">Universal OpenAI API</text>
+    <text x="18" y="66" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Works with DeepSeek Harness,</text>
+    <text x="18" y="86" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">OpenAI SDK, Cline, Roo Code,</text>
+    <text x="18" y="106" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">OpenCode, Continue, and cURL.</text>
+    <text x="18" y="146" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11.5">/v1/chat/completions · SSE</text>
+  </g>
+
+  <g transform="translate(318, 24)">
+    <rect width="270" height="172" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <circle cx="24" cy="30" r="6" fill="#34d399"/>
+    <text x="40" y="35" fill="#fafafa" font-family="Inter, sans-serif" font-size="14.5" font-weight="600">One-Time Caching</text>
+    <text x="18" y="66" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Detects /kaggle/input weights,</text>
+    <text x="18" y="86" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Kaggle Persistence, or Google</text>
+    <text x="18" y="106" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Drive HF_HOME + offline wheels.</text>
+    <text x="18" y="146" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11.5">local_files_only=True</text>
+  </g>
+
+  <g transform="translate(612, 24)">
+    <rect width="270" height="172" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <circle cx="24" cy="30" r="6" fill="#38bdf8"/>
+    <text x="40" y="35" fill="#fafafa" font-family="Inter, sans-serif" font-size="14.5" font-weight="600">shadcn Control Plane</text>
+    <text x="18" y="66" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Built-in dark dashboard and</text>
+    <text x="18" y="86" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">inline notebook tabs for chat,</text>
+    <text x="18" y="106" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">API keys, telemetry, &amp; settings.</text>
+    <text x="18" y="146" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11.5">Zero Node.js build required</text>
+  </g>
+
+  <g transform="translate(906, 24)">
+    <rect width="270" height="172" rx="10" fill="#0c0c0f" stroke="#27272a"/>
+    <circle cx="24" cy="30" r="6" fill="#fbbf24"/>
+    <text x="40" y="35" fill="#fafafa" font-family="Inter, sans-serif" font-size="14.5" font-weight="600">Zero-Plaintext Security</text>
+    <text x="18" y="66" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">Keys hashed with SHA-256,</text>
+    <text x="18" y="86" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">admin protected via scrypt,</text>
+    <text x="18" y="106" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="12.5">RPM rate limits &amp; token caps.</text>
+    <text x="18" y="146" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="11.5">sk-cassiel-* · 401/429 guards</text>
+  </g>
+</svg>
