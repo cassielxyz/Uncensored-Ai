@@ -359,30 +359,41 @@ def launch_notebook_panel(
             display(HTML("".join(blocks)))
 
     def _on_send(_btn: Any) -> None:
+        import time
+
         text = prompt_box.value.strip()
         if not text:
             return
         send_btn.disabled = True
+        send_btn.description = "Generating..."
         chat_history.append({"role": "user", "content": text})
+        assistant_msg = {"role": "assistant", "content": "Generating response..."}
+        chat_history.append(assistant_msg)
         prompt_box.value = ""
         _render_chat()
 
-        messages = [{"role": "system", "content": system_box.value.strip()}] + chat_history
+        messages = [{"role": "system", "content": system_box.value.strip()}] + chat_history[:-1]
         params = GenerationParams(
             temperature=float(temp_slider.value),
             max_new_tokens=max(16, int(max_tok_input.value)),
             enable_thinking=bool(thinking_chk.value),
         )
         reply_chunks: List[str] = []
+        last_paint = time.monotonic()
         try:
             for chunk in backend.stream_generate(messages, params):
                 if chunk.delta_text:
                     reply_chunks.append(chunk.delta_text)
-            reply_text = "".join(reply_chunks)
+                    now = time.monotonic()
+                    if now - last_paint >= 0.25:
+                        assistant_msg["content"] = "".join(reply_chunks)
+                        _render_chat()
+                        last_paint = now
+            assistant_msg["content"] = "".join(reply_chunks) or "[Empty response]"
         except Exception as exc:
-            reply_text = f"[Generation error: {exc}]"
-        chat_history.append({"role": "assistant", "content": reply_text})
+            assistant_msg["content"] = f"[Generation error: {exc}]"
         _render_chat()
+        send_btn.description = "Send Message"
         send_btn.disabled = False
 
     def _on_clear(_btn: Any) -> None:

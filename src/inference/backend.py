@@ -465,7 +465,8 @@ class TransformersInferenceBackend(InferenceBackend):
             template_kwargs.pop("enable_thinking", None)
             prompt_text = self._tokenizer.apply_chat_template(messages, **template_kwargs)
 
-        max_input_len = max(256, min(params.context_limit, self._status.max_context_length) - params.max_new_tokens)
+        self._tokenizer.truncation_side = "left"
+        max_input_len = max(512, min(params.context_limit, self._status.max_context_length) - params.max_new_tokens)
         encoded = self._tokenizer(
             prompt_text,
             return_tensors="pt",
@@ -532,6 +533,7 @@ class TransformersInferenceBackend(InferenceBackend):
                 self._tokenizer,
                 skip_prompt=True,
                 skip_special_tokens=True,
+                timeout=120.0,
             )
             gen_kwargs = self._build_gen_kwargs(encoded, params)
             gen_kwargs["streamer"] = streamer
@@ -544,6 +546,8 @@ class TransformersInferenceBackend(InferenceBackend):
                         self._model.generate(**gen_kwargs)
                 except BaseException as exc:  # pragma: no cover
                     error_holder.append(exc)
+                finally:
+                    streamer.end()
 
             thread = threading.Thread(target=_worker, daemon=True)
             thread.start()

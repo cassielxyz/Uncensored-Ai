@@ -356,6 +356,7 @@ def create_app(
                 prompt_tokens = 0
                 completion_tokens = 0
                 status_code = 200
+                sent_finish_reason = False
                 try:
                     async with inference_semaphore:
                         first_chunk = {
@@ -374,10 +375,15 @@ def create_app(
                         yield f"data: {json.dumps(first_chunk)}\n\n"
 
                         gen_iter = inference_backend.stream_generate(messages, params)
+                        pending_task = asyncio.create_task(asyncio.to_thread(next, gen_iter, None))
                         while True:
                             if await request.is_disconnected():
                                 break
-                            chunk = await asyncio.to_thread(next, gen_iter, None)
+                            try:
+                                chunk = await asyncio.wait_for(asyncio.shield(pending_task), timeout=8.0)
+                            except asyncio.TimeoutError:
+                                yield ": keepalive\n\n"
+                                continue
                             if chunk is None:
                                 break
                             if chunk.prompt_tokens:
@@ -402,6 +408,7 @@ def create_app(
                                 yield f"data: {json.dumps(data_obj)}\n\n"
 
                             if chunk.finish_reason is not None:
+                                sent_finish_reason = True
                                 end_obj = {
                                     "id": completion_id,
                                     "object": "chat.completion.chunk",
@@ -418,11 +425,38 @@ def create_app(
                                 yield f"data: {json.dumps(end_obj)}\n\n"
                                 break
 
+                            pending_task = asyncio.create_task(asyncio.to_thread(next, gen_iter, None))
+
+                        if not sent_finish_reason:
+                            fallback_end = {
+                                "id": completion_id,
+                                "object": "chat.completion.chunk",
+                                "created": created_ts,
+                                "model": model_st.public_model_id,
+                                "choices": [
+                                    {
+                                        "index": 0,
+                                        "delta": {},
+                                        "finish_reason": "stop",
+                                    }
+                                ],
+                            }
+                            yield f"data: {json.dumps(fallback_end)}\n\n"
+
                         yield "data: [DONE]\n\n"
                 except Exception as exc:
                     status_code = 500
                     err_obj = {"error": {"message": str(exc), "type": "server_error"}}
                     yield f"data: {json.dumps(err_obj)}\n\n"
+                    if not sent_finish_reason:
+                        err_end = {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": created_ts,
+                            "model": model_st.public_model_id,
+                            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                        }
+                        yield f"data: {json.dumps(err_end)}\n\n"
                     yield "data: [DONE]\n\n"
                 finally:
                     database.record_usage(
