@@ -315,7 +315,7 @@ def launch_notebook_panel(
     )
     temp_slider = widgets.FloatSlider(value=0.6, min=0.0, max=1.5, step=0.05, description="Temp:")
     max_tok_input = widgets.IntText(value=512, description="Max tokens:", layout=widgets.Layout(width="200px"))
-    thinking_chk = widgets.Checkbox(value=model_st.supports_thinking_toggle, description="Thinking trace")
+    thinking_chk = widgets.Checkbox(value=False, description="Thinking trace")
     prompt_box = widgets.Textarea(
         placeholder="Ask Cassiel to write code, debug architecture, or reason step-by-step...",
         layout=widgets.Layout(width="100%", height="84px"),

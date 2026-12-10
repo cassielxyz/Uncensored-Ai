@@ -83,7 +83,7 @@ class CassielConfig:
     default_max_tokens: int = 1024
     default_repetition_penalty: float = 1.05
     context_limit: int = DEFAULT_CONTEXT_LIMIT
-    enable_thinking_default: bool = True
+    enable_thinking_default: bool = False
     max_request_bytes: int = MAX_REQUEST_BODY_BYTES
     default_rate_limit_rpm: int = 60
     cors_origins: List[str] = field(

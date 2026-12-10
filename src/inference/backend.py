@@ -24,7 +24,7 @@ class GenerationParams:
     max_new_tokens: int = 1024
     repetition_penalty: float = 1.05
     context_limit: int = 8192
-    enable_thinking: bool = True
+    enable_thinking: bool = False
     stop: Optional[List[str]] = None
 
 
@@ -364,7 +364,15 @@ class TransformersInferenceBackend(InferenceBackend):
             device_map_label = "cpu"
 
             if cuda_ok:
-                compute_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+                # Tesla T4 (sm_75) lacks native bfloat16 Tensor Cores; use float16 on sm < 80 for 2-4x speedup
+                ampere_or_newer = all(
+                    torch.cuda.get_device_properties(i).major >= 8 for i in range(gpu_count)
+                )
+                compute_dtype = (
+                    torch.bfloat16
+                    if (ampere_or_newer and torch.cuda.is_bf16_supported())
+                    else torch.float16
+                )
                 bnb_config = BitsAndBytesConfig(
                     load_in_4bit=True,
                     bnb_4bit_quant_type="nf4",
@@ -373,14 +381,30 @@ class TransformersInferenceBackend(InferenceBackend):
                 )
                 load_kwargs["quantization_config"] = bnb_config
                 load_kwargs["torch_dtype"] = compute_dtype
-                load_kwargs["device_map"] = "auto"
+                load_kwargs["attn_implementation"] = "sdpa"
+
+                # Pin 4-bit 8B model (~5.85 GB) onto GPU 0 when >= 11 GB VRAM is free to avoid slow cross-GPU PCIe hops
+                try:
+                    free_gpu0_gb = torch.cuda.mem_get_info(0)[0] / (1024**3)
+                except Exception:
+                    free_gpu0_gb = 0.0
+
+                if free_gpu0_gb >= 11.0:
+                    load_kwargs["device_map"] = {"": 0}
+                    device_map_label = "cuda:0 (single GPU fast-path)"
+                else:
+                    load_kwargs["device_map"] = "auto"
+                    device_map_label = f"auto ({gpu_count} CUDA GPUs)"
                 quantization_label = f"4bit-nf4-{str(compute_dtype).split('.')[-1]}"
-                device_map_label = f"auto ({gpu_count} CUDA GPU{'s' if gpu_count != 1 else ''})"
             else:
                 load_kwargs["torch_dtype"] = torch.float32
                 load_kwargs["device_map"] = "cpu"
 
-            model = AutoModelForCausalLM.from_pretrained(repo_id, **load_kwargs)
+            try:
+                model = AutoModelForCausalLM.from_pretrained(repo_id, **load_kwargs)
+            except Exception:
+                load_kwargs.pop("attn_implementation", None)
+                model = AutoModelForCausalLM.from_pretrained(repo_id, **load_kwargs)
             model.eval()
 
             template_str = getattr(tokenizer, "chat_template", None) or ""
