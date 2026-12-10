@@ -12,13 +12,13 @@
 
 **Self-hosted, minimally restricted coding & reasoning AI platform powered by `Qwen3-8B-abliterated` — featuring an OpenAI-compatible API gateway, SHA-256 `sk-cassiel-*` key management, shadcn-inspired dark control plane, inline notebook chatbot, and DeepSeek Harness integration.**
 
-[Quick Start (Kaggle)](#-kaggle-gpu-t4--2-quick-start) · [Quick Start (Colab)](#-google-colab-quick-start) · [DeepSeek Harness Setup](#-deepseek-harness-integration) · [API Docs](docs/API_DOCUMENTATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+[Quick Start (Kaggle)](#kaggle-gpu-t4--2-quick-start) · [Quick Start (Colab)](#google-colab-quick-start) · [DeepSeek Harness Setup](#deepseek-harness-integration) · [API Docs](docs/API_DOCUMENTATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 </div>
 
 ---
 
-## ✨ Highlights
+## <img src="assets/icons/sparkles.svg" width="20" height="20" align="absmiddle" alt="" /> Highlights
 
 <img src="assets/features-cards.svg" alt="Cassiel Local AI Feature Highlights" width="100%" />
 
@@ -33,13 +33,13 @@
 
 ---
 
-## 🏗 Architecture
+## <img src="assets/icons/layers.svg" width="20" height="20" align="absmiddle" alt="" /> Architecture
 
 <img src="assets/architecture.svg" alt="Cassiel Local AI System Architecture" width="100%" />
 
 ---
 
-## 🔗 Direct Links & Resources
+## <img src="assets/icons/link.svg" width="20" height="20" align="absmiddle" alt="" /> Direct Links & Resources
 
 | Resource | Direct Link |
 | :--- | :--- |
@@ -53,7 +53,7 @@
 
 ---
 
-## 🚀 Kaggle GPU (`T4 × 2`) Quick Start
+## <img src="assets/icons/cpu.svg" width="20" height="20" align="absmiddle" alt="" /> Kaggle GPU (`T4 × 2`) Quick Start
 
 > Best option for connecting external desktop apps (**DeepSeek Harness**, **Cline**, **Roo Code**, **OpenCode**) because interactive Kaggle sessions automatically launch a temporary HTTPS **Cloudflare Quick Tunnel** (`HTTP/2` + auto-reconnect watchdog).
 
@@ -77,27 +77,27 @@
    - Click **Run All** (with Persistence enabled, cached wheels & weights skip re-downloading).
    - If only the tunnel dropped while the session is still alive, re-run **Section 15** or click **Start Quick Tunnel**.
 
-📖 Full guide: [docs/KAGGLE_SETUP.md](docs/KAGGLE_SETUP.md)
+<img src="assets/icons/book.svg" width="16" height="16" align="absmiddle" alt="" /> Full guide: [docs/KAGGLE_SETUP.md](docs/KAGGLE_SETUP.md)
 
 ---
 
-## 🧪 Google Colab Quick Start
+## <img src="assets/icons/flask.svg" width="20" height="20" align="absmiddle" alt="" /> Google Colab Quick Start
 
 > Designed for interactive notebook inference, embedded Web Dashboard (`serve_kernel_port_as_iframe`), and automatic one-time Google Drive caching while respecting Colab's free-tier policies.
 
 1. Click the badge: [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/cassielxyz/Uncensored-Ai/blob/main/notebooks/Cassiel_Local_AI_Colab.ipynb)
 2. Select **Runtime → Change runtime type → T4 GPU** (or L4 / A100).
-3. *(Optional)* Add `HF_TOKEN` in Colab's **Secrets** sidebar (`🔑`).
+3. *(Optional)* Add `HF_TOKEN` in Colab's **Secrets** sidebar (<img src="assets/icons/key.svg" width="14" height="14" align="absmiddle" alt="" />).
 4. Click **Runtime → Run all**:
    - **One-Time Cache:** Cell 02 mounts Google Drive automatically (`USE_GOOGLE_DRIVE_CACHE = True`) and stores weights (`MyDrive/cassiel_hf_cache`) + wheels (`MyDrive/cassiel_wheels`) when `≥ 17.5 GiB` is free. *(Credentials and `cassiel.db` stay out of Drive for security.)*
    - **Embedded UI:** Section 15 embeds the full shadcn Web Dashboard directly inside the notebook cell alongside the inline **AI Chat** and **API Keys** tabs.
    - **Policy Note:** Free Colab prohibits external web-service hosting/proxies (`127.0.0.1` is in-notebook only). Set `COLAB_PAID_PLAN_AUTHORIZED = True` in Cell 02 only if you are on a paid Colab plan permitting external endpoints.
 
-📖 Full guide: [docs/COLAB_SETUP.md](docs/COLAB_SETUP.md)
+<img src="assets/icons/book.svg" width="16" height="16" align="absmiddle" alt="" /> Full guide: [docs/COLAB_SETUP.md](docs/COLAB_SETUP.md)
 
 ---
 
-## ⚡ DeepSeek Harness Integration
+## <img src="assets/icons/zap.svg" width="20" height="20" align="absmiddle" alt="" /> DeepSeek Harness Integration
 
 <img src="assets/deepseek-flow.svg" alt="DeepSeek Harness 4-Step Integration Flow" width="100%" />
 
@@ -133,11 +133,11 @@ Open **DeepSeek Harness → Settings → Models → Add custom provider** and fi
 
 > **Troubleshooting `could not reach http://127.0.0.1:8000/v1/models`:** Desktop apps on your PC cannot reach `127.0.0.1` inside a remote Kaggle/Colab container. Use the `https://....trycloudflare.com/v1` URL from Kaggle Interactive.
 
-📖 Full client guide (including **OpenCode**, **Cline**, **Roo Code**, **Continue**): [docs/DEEPSEEK_HARNESS_SETUP.md](docs/DEEPSEEK_HARNESS_SETUP.md)
+<img src="assets/icons/book.svg" width="16" height="16" align="absmiddle" alt="" /> Full client guide (including **OpenCode**, **Cline**, **Roo Code**, **Continue**): [docs/DEEPSEEK_HARNESS_SETUP.md](docs/DEEPSEEK_HARNESS_SETUP.md)
 
 ---
 
-## 💻 SDK & API Usage Examples
+## <img src="assets/icons/code.svg" width="20" height="20" align="absmiddle" alt="" /> SDK & API Usage Examples
 
 ### Python (`openai` SDK — Streaming)
 ```python
@@ -198,7 +198,7 @@ curl -N "https://YOUR-TRYCLOUDFLARE-ID.trycloudflare.com/v1/chat/completions" \
 
 ---
 
-## 📊 Verified Runtime Telemetry (Kaggle `T4 × 2`)
+## <img src="assets/icons/activity.svg" width="20" height="20" align="absmiddle" alt="" /> Verified Runtime Telemetry (Kaggle `T4 × 2`)
 
 Measured during live Kaggle CLI batch verification (`jesowin/cassiel-local-ai`):
 
@@ -209,7 +209,7 @@ Measured during live Kaggle CLI batch verification (`jesowin/cassiel-local-ai`):
 
 ---
 
-## 🔐 Security Highlights
+## <img src="assets/icons/shield.svg" width="20" height="20" align="absmiddle" alt="" /> Security Highlights
 
 - API keys (`sk-cassiel-<token>`) are generated using Python `secrets.token_urlsafe(32)`, displayed **once** at creation, and stored solely as **SHA-256** hashes.
 - Administrator sessions use salted **`scrypt`** password hashing (`hashlib.scrypt` + `hmac.compare_digest`) and signed `adm_...` tokens; admin tokens are rejected on `/v1/chat/completions`, and normal API keys are rejected on admin endpoints.
@@ -218,11 +218,12 @@ Measured during live Kaggle CLI batch verification (`jesowin/cassiel-local-ai`):
 
 ---
 
-## 📁 Repository Structure
+## <img src="assets/icons/folder.svg" width="20" height="20" align="absmiddle" alt="" /> Repository Structure
 
 ```text
 Cassiel_Local_AI/
-├── assets/                     # Custom SVG banners & architecture diagrams
+├── assets/                     # Custom SVG banners, icons & architecture diagrams
+│   └── icons/
 ├── notebooks/
 │   ├── Cassiel_Local_AI_Kaggle.ipynb
 │   └── Cassiel_Local_AI_Colab.ipynb
@@ -242,7 +243,7 @@ Cassiel_Local_AI/
 
 ---
 
-## ⚠️ Limitations
+## <img src="assets/icons/alert.svg" width="20" height="20" align="absmiddle" alt="" /> Limitations
 
 - Kaggle and Colab sessions are ephemeral (subject to session runtime limits and weekly GPU quotas) and are intended for personal development/prototyping rather than permanent 24/7 production hosting.
 - Cloudflare Quick Tunnel (`trycloudflare.com`) generates a new temporary HTTPS subdomain whenever restarted.
