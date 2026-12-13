@@ -8,8 +8,8 @@
 
 ## Metadata (`kaggle/kernel-metadata.json`)
 
-- **ID / Slug:** `jesowin/cassiel-local-ai`
-- **Title:** `Cassiel Local AI`
+- **ID / Slug:** `jesowin/uncensored-ai`
+- **Title:** `uncensored ai `
 - **Code File:** `../notebooks/Cassiel_Local_AI_Kaggle.ipynb`
 - **Language / Type:** `python` / `notebook`
 - **Privacy:** `"is_private": true`
@@ -26,16 +26,16 @@ python scripts/prepare_kaggle.py
 kaggle kernels push -p kaggle/ --accelerator NvidiaTeslaT4
 
 # 3. Monitor execution status
-kaggle kernels status jesowin/cassiel-local-ai
+kaggle kernels status jesowin/uncensored-ai
 
 # 4. Inspect live or completed logs
-kaggle kernels logs jesowin/cassiel-local-ai
+kaggle kernels logs jesowin/uncensored-ai
 
 # 5. Download generated artifacts
-kaggle kernels output jesowin/cassiel-local-ai -p kaggle/results
+kaggle kernels output jesowin/uncensored-ai -p kaggle/results
 
 # 6. Pull executed notebook for synchronization
-kaggle kernels pull jesowin/cassiel-local-ai -p kaggle/executed -m
+kaggle kernels pull jesowin/uncensored-ai -p kaggle/executed -m
 ```
 
 ## Storage & Session Limitations

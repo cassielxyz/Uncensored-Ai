@@ -73,3 +73,28 @@ def test_expired_api_key_rejected(tmp_path: Path) -> None:
     assert rec is None
     assert code == 401
     assert "expired" in msg.lower()
+
+
+def test_admin_token_revocation_and_login_rate_limit(tmp_path: Path) -> None:
+    import os
+    from fastapi.testclient import TestClient
+    from src.api.app import create_app
+    from src.common.config import CassielConfig
+
+    db = DatabaseManager(tmp_path / "brute.db")
+    auth = AuthService(db, default_rpm=100)
+    tok = auth.issue_admin_token()
+    assert auth.verify_admin_token(tok) is True
+    auth.revoke_admin_token(tok)
+    assert auth.verify_admin_token(tok) is False
+
+    os.environ["CASSIEL_ADMIN_PASSWORD"] = "BruteForceGuard!2026"
+    app = create_app(config=CassielConfig(), db=db, use_mock_backend=True, auto_load_model=False)
+    client = TestClient(app)
+
+    for _ in range(12):
+        r = client.post("/api/admin/auth/login", json={"password": "wrong-password"})
+        assert r.status_code == 401
+
+    locked = client.post("/api/admin/auth/login", json={"password": "BruteForceGuard!2026"})
+    assert locked.status_code == 429

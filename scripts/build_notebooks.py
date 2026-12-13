@@ -125,13 +125,15 @@ WHEEL_CACHE = None
 if Path("/kaggle/working").exists() and not IS_KAGGLE_BATCH:
     _persist_hf = Path("/kaggle/working/cassiel_hf_cache")
     _free_gb = shutil.disk_usage("/kaggle/working").free / (1024**3)
-    if _persist_hf.exists() or _free_gb >= 17.0:
+    if _persist_hf.exists() or _free_gb >= 25.0:
         _persist_hf.mkdir(parents=True, exist_ok=True)
         os.environ.setdefault("HF_HOME", str(_persist_hf))
         WHEEL_CACHE = Path("/kaggle/working/cassiel_wheels")
         WHEEL_CACHE.mkdir(parents=True, exist_ok=True)
     else:
         os.environ.setdefault("HF_HOME", "/tmp/cassiel_hf_cache")
+        WHEEL_CACHE = Path("/tmp/cassiel_wheels")
+        WHEEL_CACHE.mkdir(parents=True, exist_ok=True)
 elif Path("/kaggle/working").exists():
     os.environ.setdefault("HF_HOME", "/tmp/cassiel_hf_cache")
 
@@ -199,6 +201,7 @@ if COLAB_PAID_PLAN_AUTHORIZED:
     os.environ["CASSIEL_COLAB_PAID_AUTHORIZED"] = "1"
     os.environ["CASSIEL_ALLOW_TUNNEL"] = "1"
 
+IS_KAGGLE_BATCH = False
 KEEP_SERVER_RUNNING = os.environ.get("CASSIEL_KEEP_ALIVE", "1") == "1"
 ENABLE_PUBLIC_TUNNEL = COLAB_PAID_PLAN_AUTHORIZED
 
@@ -246,30 +249,39 @@ def _pkg_version(name: str) -> str | None:
     except Exception:
         return None
 
+def _ver_lt(installed: Optional[str], minimum: str) -> bool:
+    if not installed:
+        return True
+    try:
+        from packaging.version import Version
+
+        return Version(installed) < Version(minimum)
+    except Exception:
+        def _tup(v: str):
+            return tuple(int(p) for p in v.split(".")[:3] if p.isdigit())
+        return _tup(installed) < _tup(minimum)
+
 REQUIRED_INSTALLS = []
 checks = [
-    ("transformers", "transformers>=4.52.4"),
-    ("accelerate", "accelerate>=1.2.0"),
-    ("bitsandbytes", "bitsandbytes>=0.45.0"),
-    ("huggingface_hub", "huggingface_hub>=0.27.0"),
-    ("fastapi", "fastapi>=0.115.0"),
-    ("uvicorn", "uvicorn>=0.30.0"),
-    ("openai", "openai>=1.50.0"),
-    ("httpx", "httpx>=0.27.0"),
-    ("sse_starlette", "sse-starlette>=2.0.0"),
-    ("ipywidgets", "ipywidgets>=8.0.0"),
+    ("transformers", "transformers", "4.52.4", "transformers>=4.52.4"),
+    ("accelerate", "accelerate", "1.2.0", "accelerate>=1.2.0"),
+    ("bitsandbytes", "bitsandbytes", "0.45.0", "bitsandbytes>=0.45.0"),
+    ("huggingface_hub", "huggingface_hub", "0.27.0", "huggingface_hub>=0.27.0"),
+    ("fastapi", "fastapi", "0.115.0", "fastapi>=0.115.0"),
+    ("uvicorn", "uvicorn", "0.30.0", "uvicorn>=0.30.0"),
+    ("openai", "openai", "1.50.0", "openai>=1.50.0"),
+    ("httpx", "httpx", "0.27.0", "httpx>=0.27.0"),
+    ("sse_starlette", "sse-starlette", "2.0.0", "sse-starlette>=2.0.0"),
+    ("ipywidgets", "ipywidgets", "8.0.0", "ipywidgets>=8.0.0"),
+    ("safetensors", "safetensors", "0.4.3", "safetensors>=0.4.3"),
+    ("sentencepiece", "sentencepiece", "0.2.0", "sentencepiece>=0.2.0"),
 ]
 
-for mod, spec in checks:
+for mod, pkg_name, min_ver, spec in checks:
     if importlib.util.find_spec(mod) is None:
         REQUIRED_INSTALLS.append(spec)
-
-# Ensure transformers supports Qwen3 architecture (>=4.51.0)
-tf_ver = _pkg_version("transformers")
-if tf_ver:
-    parts = [int(x) for x in tf_ver.split(".")[:2] if x.isdigit()]
-    if len(parts) >= 2 and (parts[0], parts[1]) < (4, 51):
-        REQUIRED_INSTALLS.append("transformers>=4.52.4")
+    elif _ver_lt(_pkg_version(pkg_name), min_ver):
+        REQUIRED_INSTALLS.append(spec)
 
 if REQUIRED_INSTALLS:
     print("Installing:", REQUIRED_INSTALLS)
@@ -427,15 +439,14 @@ print("SQLite initialized at:", PATHS.db_path)""",
 AUTH = AuthService(DB, default_rpm=CONFIG.default_rate_limit_rpm)
 INITIAL_ADMIN_PW = AUTH.ensure_admin_initialized()
 if INITIAL_ADMIN_PW:
-    if os.environ.get("KAGGLE_KERNEL_RUN_TYPE"):
+    NOTEBOOK_ADMIN_PASSWORD = INITIAL_ADMIN_PW
+    if IS_KAGGLE_BATCH:
         # During automated Kaggle batch runs, keep credential out of saved notebook logs
-        NOTEBOOK_ADMIN_PASSWORD = INITIAL_ADMIN_PW
         print("One-time administrator password initialized in memory (masked in batch logs).")
     else:
-        NOTEBOOK_ADMIN_PASSWORD = INITIAL_ADMIN_PW
         print("One-time administrator password (save now):", NOTEBOOK_ADMIN_PASSWORD)
 else:
-    NOTEBOOK_ADMIN_PASSWORD = os.environ.get("CASSIEL_ADMIN_PASSWORD", "")
+    NOTEBOOK_ADMIN_PASSWORD = globals().get("NOTEBOOK_ADMIN_PASSWORD") or os.environ.get("CASSIEL_ADMIN_PASSWORD", "")
     print("Existing administrator credentials loaded from SQLite.")""",
         ]
     )
@@ -466,7 +477,7 @@ print("Issued test API key prefix:", issued["metadata"]["key_prefix"], "| ID:", 
         {"role": "assistant", "content": "Understood, the project name is Cassiel."},
         {"role": "user", "content": "What is the project name? Reply in one sentence."},
     ],
-    GenerationParams(temperature=0.1, max_new_tokens=64, enable_thinking=False),
+    GenerationParams(temperature=0.1, max_new_tokens=128, enable_thinking=False),
 )
 print("Multi-turn reply:", multi_res.text.strip())
 assert "cassiel" in multi_res.text.lower()"""
@@ -486,7 +497,7 @@ assert "cassiel" in multi_res.text.lower()"""
             _write_module_block("frontend/components/app.js", _read_text(FRONTEND_DIR / "components" / "app.js")),
             """from src.api.app import create_app
 
-APP = create_app(config=CONFIG, db=DB, backend=BACKEND, auto_load_model=False)
+APP = create_app(config=CONFIG, db=DB, backend=BACKEND, paths=PATHS, auto_load_model=False)
 print("FastAPI app created with routes:", len(APP.routes))""",
         ]
     )
@@ -504,7 +515,8 @@ from src.runtime.environment import evaluate_tunnel_policy
 
 if globals().get("_CASSIEL_SERVER") is not None:
     _CASSIEL_SERVER.should_exit = True
-    time.sleep(0.5)
+    if globals().get("_SERVER_THREAD") is not None and _SERVER_THREAD.is_alive():
+        _SERVER_THREAD.join(timeout=5.0)
 
 _UVICORN_CFG = uvicorn.Config(APP, host="127.0.0.1", port=CONFIG.port, log_level="warning")
 _CASSIEL_SERVER = uvicorn.Server(_UVICORN_CFG)
@@ -541,14 +553,18 @@ if ENABLE_PUBLIC_TUNNEL and _tun_ok and not APP.state.tunnel.status().online:
 # Verify unauthenticated admin route fails with 401
 assert httpx.get(f"{BASE_HTTP_URL}/api/admin/overview", timeout=5.0).status_code == 401
 
-# Sign in via admin endpoint
-login_resp = httpx.post(
-    f"{BASE_HTTP_URL}/api/admin/auth/login",
-    json={"password": NOTEBOOK_ADMIN_PASSWORD},
-    timeout=5.0,
-)
-assert login_resp.status_code == 200
-ADMIN_TOKEN = login_resp.json()["admin_token"]
+# Sign in via admin endpoint (or reuse existing session secret if DB predates this session)
+if NOTEBOOK_ADMIN_PASSWORD:
+    login_resp = httpx.post(
+        f"{BASE_HTTP_URL}/api/admin/auth/login",
+        json={"password": NOTEBOOK_ADMIN_PASSWORD},
+        timeout=5.0,
+    )
+    assert login_resp.status_code == 200
+    ADMIN_TOKEN = login_resp.json()["admin_token"]
+else:
+    ADMIN_TOKEN = AUTH.issue_admin_token(ttl_seconds=3600)
+    print("Reusing existing DB admin credentials; issued in-session admin token for verification.")
 admin_hdr = {"X-Cassiel-Admin-Token": ADMIN_TOKEN}
 
 ov = httpx.get(f"{BASE_HTTP_URL}/api/admin/overview", headers=admin_hdr, timeout=5.0)
@@ -559,7 +575,7 @@ print("Dashboard telemetry verified. Model:", ov.json()["model"]["resolved_repo_
     )
 
     # 17. Runtime-specific external access checks
-    cells.append(_md_cell("## 17. Runtime-Specific External Access & Policy Checks\n\nVerify platform policy compliance and optionally start a temporary Cloudflare Quick Tunnel when permitted."))
+    cells.append(_md_cell("## 17. Runtime-Specific External Access & Policy Checks\n\nInspect platform tunnel policy and active Cloudflare Quick Tunnel URL."))
     cells.append(
         _code_cell(
             """from src.runtime.environment import evaluate_tunnel_policy
@@ -573,13 +589,8 @@ existing_tun = APP.state.tunnel.status()
 if existing_tun.online and existing_tun.public_url:
     PUBLIC_API_BASE = existing_tun.public_url
     print("Active Quick Tunnel URL:", PUBLIC_API_BASE)
-elif ENABLE_PUBLIC_TUNNEL and tunnel_allowed:
-    t_status = APP.state.tunnel.start(wait_seconds=20.0)
-    print("Tunnel status:", t_status)
-    if t_status.online and t_status.public_url:
-        PUBLIC_API_BASE = t_status.public_url
 else:
-    print("Running in localhost API mode:", PUBLIC_API_BASE)"""
+    print("Tunnel offline; running in localhost API mode:", PUBLIC_API_BASE)"""
         )
     )
 
@@ -755,7 +766,7 @@ if KEEP_SERVER_RUNNING:
         config=CONFIG,
         base_url=BASE_HTTP_URL,
         admin_password=NOTEBOOK_ADMIN_PASSWORD,
-        embed_colab_iframe=True,
+        embed_colab_iframe=(DIAGNOSTICS.environment == "colab"),
         auto_start_tunnel=ENABLE_PUBLIC_TUNNEL,
     )
     print("Interactive server active. Run `APP.state.tunnel.stop(); _CASSIEL_SERVER.should_exit = True` when finished.")

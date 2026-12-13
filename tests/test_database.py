@@ -61,3 +61,32 @@ def test_sqlite_schema_and_transactions(tmp_path: Path) -> None:
     assert db.get_api_key_by_id(rec["id"])["status"] == "revoked"
     assert db.delete_api_key(rec["id"]) is True
     assert db.get_api_key_by_id(rec["id"]) is None
+
+
+def test_expired_key_transition_and_quota_filtering(tmp_path: Path) -> None:
+    from datetime import datetime, timedelta, timezone
+    from src.auth.security import AuthService
+
+    db = DatabaseManager(tmp_path / "quota_db.db")
+    auth = AuthService(db, default_rpm=100)
+
+    # Expired key transitions status from 'active' -> 'expired' upon validation
+    plaintext, key_hash, key_prefix = generate_api_key()
+    past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    exp_rec = db.create_api_key("expired-test", key_hash=key_hash, key_prefix=key_prefix, expires_at=past)
+    assert exp_rec["status"] == "active"
+
+    rec, code, _ = auth.validate_bearer_api_key(f"Bearer {plaintext}")
+    assert rec is None and code == 401
+    assert db.get_api_key_by_id(exp_rec["id"])["status"] == "expired"
+
+    # Quota totals ignore /v1/models and >=400 rows
+    active = auth.create_api_key("active-test")
+    kid = int(active["metadata"]["id"])
+    db.record_usage(kid, "/v1/models", "qwen3-8b-abliterated", 10, 0, 1.0, 200)
+    db.record_usage(kid, "/v1/chat/completions", "qwen3-8b-abliterated", 100, 50, 2.0, 500)
+    db.record_usage(kid, "/v1/chat/completions", "qwen3-8b-abliterated", 20, 30, 3.0, 200)
+
+    totals = db.get_key_usage_totals(kid)
+    assert totals["request_count"] == 1
+    assert totals["total_tokens"] == 50

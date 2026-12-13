@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import html
+import http.client
 import json
 import os
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from src.auth.security import AuthService
@@ -325,47 +328,175 @@ def launch_notebook_panel(
         button_style="info",
         layout=widgets.Layout(width="160px", height="36px"),
     )
+    stop_btn = widgets.Button(
+        description="Stop",
+        button_style="danger",
+        disabled=True,
+        layout=widgets.Layout(width="90px", height="36px"),
+    )
     clear_btn = widgets.Button(
         description="Clear Chat",
         layout=widgets.Layout(width="130px", height="36px"),
     )
 
+    ui_lock = threading.Lock()
+    gen_state: Dict[str, Any] = {
+        "cancel": threading.Event(),
+        "conn": None,
+        "running": False,
+    }
+
     def _render_chat() -> None:
-        with chat_output:
-            chat_output.clear_output(wait=True)
-            if not chat_history:
-                display(
-                    HTML(
-                        "<div style='border:1px dashed #27272a;border-radius:8px;padding:24px;text-align:center;color:#a1a1aa;font-size:13px;'>"
-                        "No messages yet. Enter a prompt below and click Send Message."
-                        "</div>"
+        with ui_lock:
+            with chat_output:
+                chat_output.clear_output(wait=True)
+                if not chat_history:
+                    display(
+                        HTML(
+                            "<div style='border:1px dashed #27272a;border-radius:8px;padding:24px;text-align:center;color:#a1a1aa;font-size:13px;'>"
+                            "No messages yet. Enter a prompt below and click Send Message."
+                            "</div>"
+                        )
                     )
+                    return
+                blocks = []
+                for msg in chat_history:
+                    is_user = msg["role"] == "user"
+                    bg = "#141922" if is_user else "#18181b"
+                    border = "rgba(56,189,248,0.32)" if is_user else "#27272a"
+                    label = "You" if is_user else "Cassiel"
+                    color = "#7dd3fc" if is_user else "#fafafa"
+                    body = html.escape(msg["content"]).replace("\n", "<br/>")
+                    blocks.append(
+                        f"<div style='background:{bg};border:1px solid {border};border-radius:8px;padding:10px 12px;margin-bottom:8px;'>"
+                        f"<div style='font-size:11.5px;font-weight:600;color:{color};margin-bottom:4px;'>{label}</div>"
+                        f"<div style='font-size:13.5px;font-family:Inter,system-ui,sans-serif;color:#fafafa;'>{body}</div>"
+                        f"</div>"
+                    )
+                display(HTML("".join(blocks)))
+
+    def _stream_worker(
+        messages: List[Dict[str, str]],
+        max_tokens: int,
+        temperature: float,
+        enable_thinking: bool,
+        assistant_msg: Dict[str, str],
+        cancel_ev: threading.Event,
+    ) -> None:
+        reply_chunks: List[str] = []
+        last_paint = time.monotonic()
+        conn: Optional[http.client.HTTPConnection] = None
+        try:
+            admin_token = auth.issue_admin_token(ttl_seconds=3600)
+            payload = json.dumps(
+                {
+                    "model": backend.status().public_model_id,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                    "enable_thinking": enable_thinking,
+                    "stream": True,
+                }
+            ).encode("utf-8")
+            used_http = False
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", int(config.port), timeout=300)
+                gen_state["conn"] = conn
+                conn.request(
+                    "POST",
+                    "/api/admin/chat/stream",
+                    body=payload,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Cookie": f"cassiel_admin_session={admin_token}",
+                    },
                 )
-                return
-            blocks = []
-            for msg in chat_history:
-                is_user = msg["role"] == "user"
-                bg = "#141922" if is_user else "#18181b"
-                border = "rgba(56,189,248,0.32)" if is_user else "#27272a"
-                label = "You" if is_user else "Cassiel"
-                color = "#7dd3fc" if is_user else "#fafafa"
-                body = html.escape(msg["content"]).replace("\n", "<br/>")
-                blocks.append(
-                    f"<div style='background:{bg};border:1px solid {border};border-radius:8px;padding:10px 12px;margin-bottom:8px;'>"
-                    f"<div style='font-size:11.5px;font-weight:600;color:{color};margin-bottom:4px;'>{label}</div>"
-                    f"<div style='font-size:13.5px;font-family:Inter,system-ui,sans-serif;color:#fafafa;'>{body}</div>"
-                    f"</div>"
+                resp = conn.getresponse()
+                used_http = True
+                if resp.status >= 400:
+                    err_body = resp.read().decode("utf-8", errors="replace")
+                    raise RuntimeError(f"HTTP {resp.status}: {err_body[:300]}")
+                while not cancel_ev.is_set():
+                    raw_line = resp.fp.readline()
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line or line.startswith(":"):
+                        continue
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    event = json.loads(data_str)
+                    if "error" in event:
+                        err = event["error"]
+                        msg_txt = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+                        raise RuntimeError(msg_txt)
+                    delta = event.get("delta") or ""
+                    if delta:
+                        reply_chunks.append(delta)
+                        now = time.monotonic()
+                        if now - last_paint >= 0.25:
+                            assistant_msg["content"] = "".join(reply_chunks)
+                            _render_chat()
+                            last_paint = now
+            except (ConnectionRefusedError, OSError):
+                if used_http or cancel_ev.is_set():
+                    raise
+                params = GenerationParams(
+                    temperature=temperature,
+                    max_new_tokens=max_tokens,
+                    enable_thinking=enable_thinking,
                 )
-            display(HTML("".join(blocks)))
+                for chunk in backend.stream_generate(messages, params):
+                    if cancel_ev.is_set():
+                        break
+                    if chunk.delta_text:
+                        reply_chunks.append(chunk.delta_text)
+                        now = time.monotonic()
+                        if now - last_paint >= 0.25:
+                            assistant_msg["content"] = "".join(reply_chunks)
+                            _render_chat()
+                            last_paint = now
+
+            text_out = "".join(reply_chunks)
+            if cancel_ev.is_set():
+                assistant_msg["content"] = f"{text_out}\n\n[Generation stopped]" if text_out else "[Generation stopped]"
+            else:
+                assistant_msg["content"] = text_out or "[Empty response]"
+        except Exception as exc:
+            if cancel_ev.is_set():
+                partial = "".join(reply_chunks)
+                assistant_msg["content"] = f"{partial}\n\n[Generation stopped]" if partial else "[Generation stopped]"
+            else:
+                assistant_msg["content"] = f"[Generation error: {exc}]"
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            gen_state["conn"] = None
+            gen_state["running"] = False
+            send_btn.description = "Send Message"
+            send_btn.disabled = False
+            stop_btn.disabled = True
+            _render_chat()
 
     def _on_send(_btn: Any) -> None:
-        import time
-
+        if gen_state["running"]:
+            return
         text = prompt_box.value.strip()
         if not text:
             return
+        cancel_ev = threading.Event()
+        gen_state["cancel"] = cancel_ev
+        gen_state["running"] = True
         send_btn.disabled = True
         send_btn.description = "Generating..."
+        stop_btn.disabled = False
+
         chat_history.append({"role": "user", "content": text})
         assistant_msg = {"role": "assistant", "content": "Generating response..."}
         chat_history.append(assistant_msg)
@@ -373,34 +504,37 @@ def launch_notebook_panel(
         _render_chat()
 
         messages = [{"role": "system", "content": system_box.value.strip()}] + chat_history[:-1]
-        params = GenerationParams(
-            temperature=float(temp_slider.value),
-            max_new_tokens=max(16, int(max_tok_input.value)),
-            enable_thinking=bool(thinking_chk.value),
+        worker = threading.Thread(
+            target=_stream_worker,
+            args=(
+                messages,
+                max(16, int(max_tok_input.value)),
+                float(temp_slider.value),
+                bool(thinking_chk.value),
+                assistant_msg,
+                cancel_ev,
+            ),
+            daemon=True,
         )
-        reply_chunks: List[str] = []
-        last_paint = time.monotonic()
-        try:
-            for chunk in backend.stream_generate(messages, params):
-                if chunk.delta_text:
-                    reply_chunks.append(chunk.delta_text)
-                    now = time.monotonic()
-                    if now - last_paint >= 0.25:
-                        assistant_msg["content"] = "".join(reply_chunks)
-                        _render_chat()
-                        last_paint = now
-            assistant_msg["content"] = "".join(reply_chunks) or "[Empty response]"
-        except Exception as exc:
-            assistant_msg["content"] = f"[Generation error: {exc}]"
-        _render_chat()
-        send_btn.description = "Send Message"
-        send_btn.disabled = False
+        worker.start()
+
+    def _on_stop(_btn: Any) -> None:
+        gen_state["cancel"].set()
+        conn = gen_state.get("conn")
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     def _on_clear(_btn: Any) -> None:
+        if gen_state["running"]:
+            _on_stop(_btn)
         chat_history.clear()
         _render_chat()
 
     send_btn.on_click(_on_send)
+    stop_btn.on_click(_on_stop)
     clear_btn.on_click(_on_clear)
     _render_chat()
 
@@ -410,7 +544,7 @@ def launch_notebook_panel(
             widgets.HBox([temp_slider, max_tok_input, thinking_chk], layout=widgets.Layout(gap="12px")),
             chat_output,
             prompt_box,
-            widgets.HBox([send_btn, clear_btn], layout=widgets.Layout(gap="8px")),
+            widgets.HBox([send_btn, stop_btn, clear_btn], layout=widgets.Layout(gap="8px")),
         ],
         layout=widgets.Layout(gap="10px"),
     )

@@ -12,11 +12,11 @@ from typing import Any, AsyncIterator, Dict, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from src.api.ui_loader import load_frontend_asset
 from src.auth.security import AuthService
-from src.common.config import CassielConfig, resolve_runtime_paths
+from src.common.config import CassielConfig, RuntimePaths, resolve_runtime_paths
 from src.common.schemas import (
     AdminLoginRequest,
     AdminPasswordSetupRequest,
@@ -56,17 +56,19 @@ def create_app(
     config: Optional[CassielConfig] = None,
     db: Optional[DatabaseManager] = None,
     backend: Optional[InferenceBackend] = None,
+    paths: Optional[RuntimePaths] = None,
     use_mock_backend: bool = False,
     auto_load_model: bool = False,
 ) -> FastAPI:
     """Create and wire the FastAPI application with DB, auth, inference, and tunnel."""
     cfg = config or CassielConfig()
     env_name = detect_environment()
-    paths = resolve_runtime_paths(env_name)
-    database = db or DatabaseManager(paths.db_path)
+    resolved_paths = paths or resolve_runtime_paths(env_name)
+    database = db or DatabaseManager(resolved_paths.db_path)
     auth_service = AuthService(database, default_rpm=cfg.default_rate_limit_rpm)
     generated_admin_pw = auth_service.ensure_admin_initialized()
 
+    owns_backend = backend is None
     if backend is not None:
         inference_backend: InferenceBackend = backend
     elif use_mock_backend:
@@ -76,13 +78,13 @@ def create_app(
             requested_repo_id=cfg.primary_model_repo,
             public_model_id=cfg.public_model_id,
             fallback_repos=cfg.fallback_repos,
-            cache_dir=str(paths.cache_dir),
+            cache_dir=str(resolved_paths.cache_dir),
         )
 
     tunnel_manager = QuickTunnelManager(
         target_port=cfg.port,
         env_name=env_name,
-        bin_dir=paths.base_dir / "bin",
+        bin_dir=resolved_paths.base_dir / "bin",
     )
     inference_semaphore = asyncio.Semaphore(1)
     started_at = time.time()
@@ -93,7 +95,8 @@ def create_app(
             await asyncio.to_thread(inference_backend.load)
         yield
         tunnel_manager.stop()
-        inference_backend.shutdown()
+        if owns_backend:
+            inference_backend.shutdown()
 
     app = FastAPI(
         title=cfg.app_name,
@@ -108,7 +111,7 @@ def create_app(
     app.state.auth = auth_service
     app.state.backend = inference_backend
     app.state.tunnel = tunnel_manager
-    app.state.paths = paths
+    app.state.paths = resolved_paths
     app.state.started_at = started_at
     app.state.initial_admin_password = generated_admin_pw
 
@@ -139,14 +142,22 @@ def create_app(
                     "invalid_content_length",
                     status.HTTP_400_BAD_REQUEST,
                 )
-        body = await request.body()
-        if len(body) > cfg.max_request_bytes:
-            return _openai_error(
-                f"Request body exceeds limit of {cfg.max_request_bytes} bytes.",
-                "invalid_request_error",
-                "request_too_large",
-                413,
-            )
+
+        if request.method in {"POST", "PUT", "PATCH"}:
+            total = 0
+            chunks: list[bytes] = []
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > cfg.max_request_bytes:
+                    return _openai_error(
+                        f"Request body exceeds limit of {cfg.max_request_bytes} bytes.",
+                        "invalid_request_error",
+                        "request_too_large",
+                        413,
+                    )
+                chunks.append(chunk)
+            request._body = b"".join(chunks)
+
         return await call_next(request)
 
     # ------------------------------------------------------------------
@@ -221,6 +232,154 @@ def create_app(
             stop=req.stop if isinstance(req.stop, list) else None,
         )
 
+    def _shared_sse_response(
+        request: Request,
+        messages: list[dict[str, str]],
+        params: GenerationParams,
+        endpoint: str,
+        api_key_id: Optional[int],
+        openai_format: bool,
+        include_usage: bool = False,
+    ) -> StreamingResponse:
+        model_st = inference_backend.status()
+        completion_id = f"chatcmpl-{secrets.token_hex(12)}"
+        created_ts = int(time.time())
+        t0 = time.perf_counter()
+
+        async def event_stream() -> AsyncIterator[str]:
+            prompt_tokens = 0
+            completion_tokens = 0
+            status_code = 200
+            sent_finish_reason = False
+            disconnected = False
+            gen_iter = None
+            pending_task: Optional[asyncio.Task[Any]] = None
+
+            try:
+                async with inference_semaphore:
+                    if openai_format:
+                        first_chunk = {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": created_ts,
+                            "model": model_st.public_model_id,
+                            "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(first_chunk)}\n\n"
+
+                    gen_iter = inference_backend.stream_generate(messages, params)
+                    pending_task = asyncio.create_task(asyncio.to_thread(next, gen_iter, None))
+
+                    while True:
+                        if await request.is_disconnected():
+                            disconnected = True
+                            break
+                        try:
+                            chunk = await asyncio.wait_for(asyncio.shield(pending_task), timeout=8.0)
+                        except asyncio.TimeoutError:
+                            yield ": keepalive\n\n"
+                            continue
+
+                        pending_task = None
+                        if chunk is None:
+                            break
+                        if chunk.prompt_tokens:
+                            prompt_tokens = chunk.prompt_tokens
+                        if chunk.completion_tokens:
+                            completion_tokens = chunk.completion_tokens
+
+                        if chunk.delta_text:
+                            if openai_format:
+                                data_obj = {
+                                    "id": completion_id,
+                                    "object": "chat.completion.chunk",
+                                    "created": created_ts,
+                                    "model": model_st.public_model_id,
+                                    "choices": [{"index": 0, "delta": {"content": chunk.delta_text}, "finish_reason": None}],
+                                }
+                                yield f"data: {json.dumps(data_obj)}\n\n"
+                            else:
+                                yield f"data: {json.dumps({'delta': chunk.delta_text})}\n\n"
+
+                        if chunk.finish_reason is not None:
+                            sent_finish_reason = True
+                            if openai_format:
+                                end_obj: Dict[str, Any] = {
+                                    "id": completion_id,
+                                    "object": "chat.completion.chunk",
+                                    "created": created_ts,
+                                    "model": model_st.public_model_id,
+                                    "choices": [{"index": 0, "delta": {}, "finish_reason": chunk.finish_reason}],
+                                }
+                                if include_usage:
+                                    end_obj["usage"] = {
+                                        "prompt_tokens": prompt_tokens,
+                                        "completion_tokens": completion_tokens,
+                                        "total_tokens": prompt_tokens + completion_tokens,
+                                    }
+                                yield f"data: {json.dumps(end_obj)}\n\n"
+                            else:
+                                yield f"data: {json.dumps({'finish_reason': chunk.finish_reason, 'prompt_tokens': prompt_tokens, 'completion_tokens': completion_tokens})}\n\n"
+                            break
+
+                        pending_task = asyncio.create_task(asyncio.to_thread(next, gen_iter, None))
+
+                    if not disconnected:
+                        if openai_format and not sent_finish_reason:
+                            fallback_end = {
+                                "id": completion_id,
+                                "object": "chat.completion.chunk",
+                                "created": created_ts,
+                                "model": model_st.public_model_id,
+                                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                            }
+                            yield f"data: {json.dumps(fallback_end)}\n\n"
+                        yield "data: [DONE]\n\n"
+            except Exception as exc:
+                status_code = 500
+                if openai_format:
+                    yield f"data: {json.dumps({'error': {'message': str(exc), 'type': 'server_error'}})}\n\n"
+                    if not sent_finish_reason:
+                        err_end = {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": created_ts,
+                            "model": model_st.public_model_id,
+                            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                        }
+                        yield f"data: {json.dumps(err_end)}\n\n"
+                else:
+                    yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+                yield "data: [DONE]\n\n"
+            finally:
+                # Always close generator & drain worker inside semaphore before releasing GPU lock
+                if pending_task is not None and not pending_task.done():
+                    await asyncio.gather(pending_task, return_exceptions=True)
+                if gen_iter is not None:
+                    try:
+                        await asyncio.to_thread(gen_iter.close)
+                    except Exception:
+                        pass
+                database.record_usage(
+                    api_key_id=api_key_id,
+                    endpoint=endpoint,
+                    model=model_st.public_model_id,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    response_time_ms=(time.perf_counter() - t0) * 1000.0,
+                    status_code=status_code,
+                )
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     # ------------------------------------------------------------------
     # Frontend Routes
     # ------------------------------------------------------------------
@@ -245,7 +404,7 @@ def create_app(
         return Response(content=content, media_type=media_type)
 
     # ------------------------------------------------------------------
-    # Health Endpoints
+    # Health & Directory Endpoints
     # ------------------------------------------------------------------
     @app.get("/v1")
     def v1_root() -> Dict[str, Any]:
@@ -282,7 +441,6 @@ def create_app(
     # ------------------------------------------------------------------
     @app.get("/v1/models")
     def list_models(
-        request: Request,
         key_record: Dict[str, Any] = Depends(require_api_key),
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
@@ -346,139 +504,25 @@ def create_app(
             for m in payload.messages
         ]
         params = _effective_generation_params(payload)
-        completion_id = f"chatcmpl-{secrets.token_hex(12)}"
-        created_ts = int(time.time())
         key_id = int(key_record["id"])
-        t0 = time.perf_counter()
 
         if payload.stream:
-            async def sse_stream() -> AsyncIterator[str]:
-                prompt_tokens = 0
-                completion_tokens = 0
-                status_code = 200
-                sent_finish_reason = False
-                try:
-                    async with inference_semaphore:
-                        first_chunk = {
-                            "id": completion_id,
-                            "object": "chat.completion.chunk",
-                            "created": created_ts,
-                            "model": model_st.public_model_id,
-                            "choices": [
-                                {
-                                    "index": 0,
-                                    "delta": {"role": "assistant"},
-                                    "finish_reason": None,
-                                }
-                            ],
-                        }
-                        yield f"data: {json.dumps(first_chunk)}\n\n"
-
-                        gen_iter = inference_backend.stream_generate(messages, params)
-                        pending_task = asyncio.create_task(asyncio.to_thread(next, gen_iter, None))
-                        while True:
-                            if await request.is_disconnected():
-                                break
-                            try:
-                                chunk = await asyncio.wait_for(asyncio.shield(pending_task), timeout=8.0)
-                            except asyncio.TimeoutError:
-                                yield ": keepalive\n\n"
-                                continue
-                            if chunk is None:
-                                break
-                            if chunk.prompt_tokens:
-                                prompt_tokens = chunk.prompt_tokens
-                            if chunk.completion_tokens:
-                                completion_tokens = chunk.completion_tokens
-
-                            if chunk.delta_text:
-                                data_obj = {
-                                    "id": completion_id,
-                                    "object": "chat.completion.chunk",
-                                    "created": created_ts,
-                                    "model": model_st.public_model_id,
-                                    "choices": [
-                                        {
-                                            "index": 0,
-                                            "delta": {"content": chunk.delta_text},
-                                            "finish_reason": None,
-                                        }
-                                    ],
-                                }
-                                yield f"data: {json.dumps(data_obj)}\n\n"
-
-                            if chunk.finish_reason is not None:
-                                sent_finish_reason = True
-                                end_obj = {
-                                    "id": completion_id,
-                                    "object": "chat.completion.chunk",
-                                    "created": created_ts,
-                                    "model": model_st.public_model_id,
-                                    "choices": [
-                                        {
-                                            "index": 0,
-                                            "delta": {},
-                                            "finish_reason": chunk.finish_reason,
-                                        }
-                                    ],
-                                }
-                                yield f"data: {json.dumps(end_obj)}\n\n"
-                                break
-
-                            pending_task = asyncio.create_task(asyncio.to_thread(next, gen_iter, None))
-
-                        if not sent_finish_reason:
-                            fallback_end = {
-                                "id": completion_id,
-                                "object": "chat.completion.chunk",
-                                "created": created_ts,
-                                "model": model_st.public_model_id,
-                                "choices": [
-                                    {
-                                        "index": 0,
-                                        "delta": {},
-                                        "finish_reason": "stop",
-                                    }
-                                ],
-                            }
-                            yield f"data: {json.dumps(fallback_end)}\n\n"
-
-                        yield "data: [DONE]\n\n"
-                except Exception as exc:
-                    status_code = 500
-                    err_obj = {"error": {"message": str(exc), "type": "server_error"}}
-                    yield f"data: {json.dumps(err_obj)}\n\n"
-                    if not sent_finish_reason:
-                        err_end = {
-                            "id": completion_id,
-                            "object": "chat.completion.chunk",
-                            "created": created_ts,
-                            "model": model_st.public_model_id,
-                            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                        }
-                        yield f"data: {json.dumps(err_end)}\n\n"
-                    yield "data: [DONE]\n\n"
-                finally:
-                    database.record_usage(
-                        api_key_id=key_id,
-                        endpoint="/v1/chat/completions",
-                        model=model_st.public_model_id,
-                        prompt_tokens=prompt_tokens,
-                        completion_tokens=completion_tokens,
-                        response_time_ms=(time.perf_counter() - t0) * 1000.0,
-                        status_code=status_code,
-                    )
-
-            return StreamingResponse(
-                sse_stream(),
-                media_type="text/event-stream",
-                headers={
-                    "Cache-Control": "no-cache",
-                    "Connection": "keep-alive",
-                    "X-Accel-Buffering": "no",
-                },
+            include_usage = bool(
+                isinstance(payload.stream_options, dict) and payload.stream_options.get("include_usage")
+            )
+            return _shared_sse_response(
+                request=request,
+                messages=messages,
+                params=params,
+                endpoint="/v1/chat/completions",
+                api_key_id=key_id,
+                openai_format=True,
+                include_usage=include_usage,
             )
 
+        completion_id = f"chatcmpl-{secrets.token_hex(12)}"
+        created_ts = int(time.time())
+        t0 = time.perf_counter()
         try:
             async with inference_semaphore:
                 result = await asyncio.to_thread(inference_backend.generate, messages, params)
@@ -564,24 +608,46 @@ def create_app(
         }
 
     @app.post("/api/admin/auth/login")
-    def admin_login(payload: AdminLoginRequest, response: Response) -> Dict[str, Any]:
+    def admin_login(payload: AdminLoginRequest, request: Request, response: Response) -> Dict[str, Any]:
+        client_ip = (
+            request.headers.get("cf-connecting-ip")
+            or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            or (request.client.host if request.client else "unknown")
+        )
+        allowed, retry_after = auth_service.login_rate_limiter.check_and_record(f"login:{client_ip}", max_requests=12)
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={"error": {"message": f"Too many login attempts. Retry in {retry_after}s."}},
+            )
         if not auth_service.verify_admin_password(payload.password):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail={"error": {"message": "Invalid administrator password."}},
             )
         token = auth_service.issue_admin_token()
+        is_https = (
+            request.headers.get("x-forwarded-proto", "").lower() == "https"
+            or request.url.scheme == "https"
+        )
         response.set_cookie(
             key=ADMIN_COOKIE_NAME,
             value=token,
             httponly=True,
             samesite="lax",
+            secure=is_https,
             max_age=43200,
         )
         return {"authenticated": True, "admin_token": token}
 
     @app.post("/api/admin/auth/logout")
-    def admin_logout(response: Response) -> Dict[str, Any]:
+    def admin_logout(request: Request, response: Response) -> Dict[str, Any]:
+        tok = request.cookies.get(ADMIN_COOKIE_NAME, "")
+        hdr = request.headers.get("x-cassiel-admin-token", "")
+        if tok:
+            auth_service.revoke_admin_token(tok)
+        if hdr:
+            auth_service.revoke_admin_token(hdr)
         response.delete_cookie(ADMIN_COOKIE_NAME)
         return {"authenticated": False}
 
@@ -600,7 +666,7 @@ def create_app(
 
     @app.get("/api/admin/overview")
     def admin_overview(request: Request, _admin: str = Depends(require_admin)) -> Dict[str, Any]:
-        diag = collect_runtime_diagnostics(paths.working_dir if hasattr(paths, "working_dir") else paths.base_dir)
+        diag = collect_runtime_diagnostics(resolved_paths.base_dir)
         model_st = inference_backend.status()
         tunnel_st = tunnel_manager.status()
         analytics = database.get_analytics_summary(limit=15)
@@ -631,60 +697,18 @@ def create_app(
         request: Request,
         _admin: str = Depends(require_admin),
     ) -> StreamingResponse:
-        model_st = inference_backend.status()
         messages = [
             {"role": "system" if m.role == "developer" else m.role, "content": m.text_content()}
             for m in payload.messages
         ]
         params = _effective_generation_params(payload)
-        t0 = time.perf_counter()
-
-        async def playground_sse() -> AsyncIterator[str]:
-            prompt_tokens = 0
-            completion_tokens = 0
-            status_code = 200
-            try:
-                async with inference_semaphore:
-                    gen_iter = inference_backend.stream_generate(messages, params)
-                    while True:
-                        if await request.is_disconnected():
-                            break
-                        chunk = await asyncio.to_thread(next, gen_iter, None)
-                        if chunk is None:
-                            break
-                        if chunk.prompt_tokens:
-                            prompt_tokens = chunk.prompt_tokens
-                        if chunk.completion_tokens:
-                            completion_tokens = chunk.completion_tokens
-                        if chunk.delta_text:
-                            yield f"data: {json.dumps({'delta': chunk.delta_text})}\n\n"
-                        if chunk.finish_reason is not None:
-                            yield f"data: {json.dumps({'finish_reason': chunk.finish_reason, 'prompt_tokens': prompt_tokens, 'completion_tokens': completion_tokens})}\n\n"
-                            break
-                    yield "data: [DONE]\n\n"
-            except Exception as exc:
-                status_code = 500
-                yield f"data: {json.dumps({'error': str(exc)})}\n\n"
-                yield "data: [DONE]\n\n"
-            finally:
-                database.record_usage(
-                    api_key_id=None,
-                    endpoint="/api/admin/chat/stream",
-                    model=model_st.public_model_id,
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    response_time_ms=(time.perf_counter() - t0) * 1000.0,
-                    status_code=status_code,
-                )
-
-        return StreamingResponse(
-            playground_sse(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
+        return _shared_sse_response(
+            request=request,
+            messages=messages,
+            params=params,
+            endpoint="/api/admin/chat/stream",
+            api_key_id=None,
+            openai_format=False,
         )
 
     @app.get("/api/admin/keys")
@@ -696,13 +720,12 @@ def create_app(
         payload: CreateApiKeyRequest,
         _admin: str = Depends(require_admin),
     ) -> Dict[str, Any]:
-        created = auth_service.create_api_key(
+        return auth_service.create_api_key(
             key_name=payload.key_name,
             expires_in_days=payload.expires_in_days,
             request_limit=payload.request_limit,
             token_limit=payload.token_limit,
         )
-        return created
 
     @app.post("/api/admin/keys/{key_id}/revoke")
     def admin_revoke_key(key_id: int, _admin: str = Depends(require_admin)) -> Dict[str, Any]:

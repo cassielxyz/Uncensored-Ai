@@ -135,3 +135,119 @@ def test_openai_endpoints_and_auth_enforcement(tmp_path: Path) -> None:
         json=huge_payload,
     )
     assert huge_r.status_code == 413
+
+
+def test_v1_root_and_request_size_guards(tmp_path: Path) -> None:
+    _admin_client, anon_client, _admin_tok, api_key = _make_test_client(tmp_path)
+
+    root_r = anon_client.get("/v1")
+    assert root_r.status_code == 200
+    assert root_r.json()["api_version"] == "v1"
+    assert "/v1/chat/completions" in root_r.json()["endpoints"]
+
+    # Non-numeric Content-Length header returns 400
+    bad_cl = anon_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Length": "not-an-int"},
+        content=b"{}",
+    )
+    assert bad_cl.status_code == 400
+
+    # Chunked/streaming request body without Content-Length exceeding max_request_bytes returns 413
+    def _body_chunks():
+        yield b'{"model":"qwen3-8b-abliterated","messages":[{"role":"user","content":"'
+        yield b"B" * 5000
+        yield b'"}]}'
+
+    chunked_huge = anon_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        content=_body_chunks(),
+    )
+    assert chunked_huge.status_code == 413
+
+
+def test_admin_logout_and_password_change(tmp_path: Path) -> None:
+    admin_client, anon_client, admin_tok, _api_key = _make_test_client(tmp_path)
+
+    # Logout revokes current admin token
+    out_r = admin_client.post("/api/admin/auth/logout", headers={"X-Cassiel-Admin-Token": admin_tok})
+    assert out_r.status_code == 200
+    assert anon_client.get("/api/admin/overview", headers={"X-Cassiel-Admin-Token": admin_tok}).status_code == 401
+
+    # Re-authenticate
+    relogin = anon_client.post("/api/admin/auth/login", json={"password": "TestAdminPassword!2026"})
+    assert relogin.status_code == 200
+    new_tok = relogin.json()["admin_token"]
+
+    # Wrong current password rejected
+    bad_pw = anon_client.post(
+        "/api/admin/auth/password",
+        headers={"X-Cassiel-Admin-Token": new_tok},
+        json={"current_password": "WrongPassword!99", "new_password": "UpdatedAdminPass!2027"},
+    )
+    assert bad_pw.status_code == 400
+
+    # Valid password change accepted
+    ok_pw = anon_client.post(
+        "/api/admin/auth/password",
+        headers={"X-Cassiel-Admin-Token": new_tok},
+        json={"current_password": "TestAdminPassword!2026", "new_password": "UpdatedAdminPass!2027"},
+    )
+    assert ok_pw.status_code == 200
+
+    assert anon_client.post("/api/admin/auth/login", json={"password": "TestAdminPassword!2026"}).status_code == 401
+    assert anon_client.post("/api/admin/auth/login", json={"password": "UpdatedAdminPass!2027"}).status_code == 200
+
+
+def test_key_request_and_token_quotas_ignore_models(tmp_path: Path) -> None:
+    admin_client, anon_client, admin_tok, _api_key = _make_test_client(tmp_path)
+
+    # 1. Request limit = 1: /v1/models calls must not consume /v1/chat/completions budget
+    req_lim_key = admin_client.post(
+        "/api/admin/keys",
+        headers={"X-Cassiel-Admin-Token": admin_tok},
+        json={"key_name": "req-cap", "request_limit": 1},
+    ).json()["api_key"]
+
+    for _ in range(3):
+        assert anon_client.get("/v1/models", headers={"Authorization": f"Bearer {req_lim_key}"}).status_code == 200
+
+    first_chat = anon_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {req_lim_key}"},
+        json={"model": "qwen3-8b-abliterated", "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert first_chat.status_code == 200
+
+    second_chat = anon_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {req_lim_key}"},
+        json={"model": "qwen3-8b-abliterated", "messages": [{"role": "user", "content": "hi again"}]},
+    )
+    assert second_chat.status_code == 429
+
+    # 2. Token limit = 100 (minimum schema limit): exceeded after first large completion
+    tok_lim_key = admin_client.post(
+        "/api/admin/keys",
+        headers={"X-Cassiel-Admin-Token": admin_tok},
+        json={"key_name": "tok-cap", "token_limit": 100},
+    ).json()["api_key"]
+
+    r1 = anon_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {tok_lim_key}"},
+        json={
+            "model": "qwen3-8b-abliterated",
+            "messages": [{"role": "user", "content": "Write python " + ("token " * 120)}],
+        },
+    )
+    assert r1.status_code == 200
+    assert (
+        anon_client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {tok_lim_key}"},
+            json={"model": "qwen3-8b-abliterated", "messages": [{"role": "user", "content": "Again"}]},
+        ).status_code
+        == 429
+    )

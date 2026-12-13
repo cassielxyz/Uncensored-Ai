@@ -75,6 +75,8 @@ class DatabaseManager:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._conn = self._connect()
+        self._settings_cache: Optional[Dict[str, Any]] = None
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -86,24 +88,24 @@ class DatabaseManager:
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
-            conn = self._connect()
             try:
-                yield conn
-                conn.commit()
+                yield self._conn
+                self._conn.commit()
             except Exception:
-                conn.rollback()
+                self._conn.rollback()
                 raise
-            finally:
-                conn.close()
 
     def _initialize(self) -> None:
         with self._lock:
-            conn = self._connect()
+            self._conn.executescript(SCHEMA_SQL)
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
             try:
-                conn.executescript(SCHEMA_SQL)
-                conn.commit()
-            finally:
-                conn.close()
+                self._conn.close()
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------
     # Admin Settings
@@ -131,23 +133,16 @@ class DatabaseManager:
             )
 
     # ------------------------------------------------------------------
-    # App Settings
+    # App Settings (cached in memory; invalidated on write)
     # ------------------------------------------------------------------
     def get_setting(self, key: str, default: Any = None) -> Any:
-        with self.transaction() as conn:
-            row = conn.execute(
-                "SELECT setting_value FROM app_settings WHERE setting_key = ?", (key,)
-            ).fetchone()
-            if not row:
-                return default
-            try:
-                return json.loads(row["setting_value"])
-            except Exception:
-                return row["setting_value"]
+        return self.get_all_settings().get(key, default)
 
     def get_all_settings(self) -> Dict[str, Any]:
-        with self.transaction() as conn:
-            rows = conn.execute(
+        with self._lock:
+            if self._settings_cache is not None:
+                return dict(self._settings_cache)
+            rows = self._conn.execute(
                 "SELECT setting_key, setting_value, updated_at FROM app_settings ORDER BY setting_key"
             ).fetchall()
             out: Dict[str, Any] = {}
@@ -156,7 +151,8 @@ class DatabaseManager:
                     out[row["setting_key"]] = json.loads(row["setting_value"])
                 except Exception:
                     out[row["setting_key"]] = row["setting_value"]
-            return out
+            self._settings_cache = out
+            return dict(out)
 
     def set_setting(self, key: str, value: Any) -> None:
         now = utc_now_iso()
@@ -172,6 +168,7 @@ class DatabaseManager:
                 """,
                 (key, serialized, now),
             )
+            self._settings_cache = None
 
     # ------------------------------------------------------------------
     # API Keys (hashed only; plaintext never stored)
@@ -273,11 +270,6 @@ class DatabaseManager:
             cur = conn.execute("DELETE FROM api_keys WHERE id = ?", (key_id,))
             return cur.rowcount > 0
 
-    def touch_api_key_last_used(self, key_id: int) -> None:
-        now = utc_now_iso()
-        with self.transaction() as conn:
-            conn.execute("UPDATE api_keys SET last_used_at = ? WHERE id = ?", (now, key_id))
-
     def get_key_usage_totals(self, key_id: int) -> Dict[str, int]:
         with self.transaction() as conn:
             row = conn.execute(
@@ -286,7 +278,7 @@ class DatabaseManager:
                     COALESCE(COUNT(*), 0) AS request_count,
                     COALESCE(SUM(total_tokens), 0) AS total_tokens
                 FROM api_usage
-                WHERE api_key_id = ?
+                WHERE api_key_id = ? AND endpoint = '/v1/chat/completions' AND status_code < 400
                 """,
                 (key_id,),
             ).fetchone()

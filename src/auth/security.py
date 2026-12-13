@@ -69,25 +69,25 @@ def hash_api_key(plaintext_key: str) -> str:
     return hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
 
 
-def mask_secret(secret: str) -> str:
-    """Safely mask secrets for diagnostics/logs."""
-    if len(secret) <= 12:
-        return "***"
-    return f"{secret[:10]}...{secret[-4:]}"
-
-
 class SlidingWindowRateLimiter:
-    """Thread-safe per-key requests-per-minute rate limiter."""
+    """Thread-safe per-key requests-per-minute rate limiter with stale-bucket pruning."""
 
     def __init__(self, window_seconds: int = 60) -> None:
         self.window_seconds = window_seconds
         self._events: Dict[str, Deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
+        self._ops = 0
 
     def check_and_record(self, bucket: str, max_requests: int) -> Tuple[bool, int]:
         now = time.monotonic()
         cutoff = now - self.window_seconds
         with self._lock:
+            self._ops += 1
+            if self._ops % 128 == 0:
+                stale = [k for k, dq in self._events.items() if not dq or dq[-1] < cutoff]
+                for k in stale:
+                    del self._events[k]
+
             q = self._events[bucket]
             while q and q[0] < cutoff:
                 q.popleft()
@@ -105,6 +105,9 @@ class AuthService:
         self.db = db
         self.default_rpm = default_rpm
         self.rate_limiter = SlidingWindowRateLimiter(window_seconds=60)
+        self.login_rate_limiter = SlidingWindowRateLimiter(window_seconds=60)
+        self._revoked_admin_nonces: set[str] = set()
+        self._nonce_lock = threading.Lock()
         self._session_secret = self._load_or_create_session_secret()
 
     def _load_or_create_session_secret(self) -> bytes:
@@ -176,9 +179,26 @@ class AuthService:
                 return False
             if int(payload.get("exp", 0)) < int(time.time()):
                 return False
+            nonce = str(payload.get("nonce", ""))
+            with self._nonce_lock:
+                if nonce in self._revoked_admin_nonces:
+                    return False
             return True
         except Exception:
             return False
+
+    def revoke_admin_token(self, token: str) -> None:
+        if not token.startswith("adm_") or "." not in token:
+            return
+        try:
+            raw, _sig = token[4:].split(".", 1)
+            payload = json.loads(base64.urlsafe_b64decode(raw.encode("ascii")).decode("utf-8"))
+            nonce = str(payload.get("nonce", ""))
+            if nonce:
+                with self._nonce_lock:
+                    self._revoked_admin_nonces.add(nonce)
+        except Exception:
+            pass
 
     def create_api_key(
         self,

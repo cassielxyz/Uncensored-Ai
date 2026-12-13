@@ -1,17 +1,18 @@
-"""Modular LLM inference engine with Transformers + BitsAndBytes and backend ABC."""
+"""Modular LLM inference engine with Transformers + BitsAndBytes NF4, cancellation, and exact token counting."""
 
 from __future__ import annotations
 
 import gc
+import json
 import os
 import threading
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-from src.common.config import DEFAULT_PUBLIC_MODEL_ID, FALLBACK_MODEL_CANDIDATES, PRIMARY_MODEL_ID
+from src.common.config import DEFAULT_CONTEXT_LIMIT, DEFAULT_PUBLIC_MODEL_ID, FALLBACK_MODEL_CANDIDATES, PRIMARY_MODEL_ID
 
 
 @dataclass
@@ -23,7 +24,7 @@ class GenerationParams:
     top_k: int = 20
     max_new_tokens: int = 1024
     repetition_penalty: float = 1.05
-    context_limit: int = 8192
+    context_limit: int = DEFAULT_CONTEXT_LIMIT
     enable_thinking: bool = False
     stop: Optional[List[str]] = None
 
@@ -62,14 +63,14 @@ class ModelStatus:
     quantization: str = "none"
     device_map: str = "cpu"
     supports_thinking_toggle: bool = False
-    max_context_length: int = 8192
+    max_context_length: int = DEFAULT_CONTEXT_LIMIT
     load_time_seconds: float = 0.0
     last_error: Optional[str] = None
     gpu_memory_allocated_mb: float = 0.0
 
 
 class InferenceBackend(ABC):
-    """Abstract inference interface allowing Transformers or future llama.cpp backends."""
+    """Abstract inference interface for Cassiel Local AI."""
 
     @abstractmethod
     def load(self) -> ModelStatus:
@@ -134,7 +135,7 @@ class MockInferenceBackend(InferenceBackend):
             quantization="mock",
             device_map="cpu",
             supports_thinking_toggle=True,
-            max_context_length=8192,
+            max_context_length=DEFAULT_CONTEXT_LIMIT,
             load_time_seconds=0.01,
         )
 
@@ -168,7 +169,7 @@ class MockInferenceBackend(InferenceBackend):
                 text=reply,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                finish_reason="stop" if stopped or completion_tokens < params.max_new_tokens else "length",
+                finish_reason="stop" if (stopped or completion_tokens < params.max_new_tokens) else "length",
             )
 
     def stream_generate(
@@ -176,7 +177,7 @@ class MockInferenceBackend(InferenceBackend):
     ) -> Iterator[StreamChunk]:
         with self._lock:
             reply = self._build_reply(messages, params)
-            reply, _ = _apply_stop_sequences(reply, params.stop)
+            reply, stopped = _apply_stop_sequences(reply, params.stop)
             prompt_tokens = sum(max(1, len(m.get("content", "").split())) for m in messages) + 8
             tokens = reply.split(" ")
             emitted = 0
@@ -195,13 +196,28 @@ class MockInferenceBackend(InferenceBackend):
                 time.sleep(0.005)
             yield StreamChunk(
                 delta_text="",
-                finish_reason="stop",
+                finish_reason="stop" if (stopped or emitted < params.max_new_tokens) else "length",
                 prompt_tokens=prompt_tokens,
                 completion_tokens=emitted,
             )
 
     def shutdown(self) -> None:
         self._loaded = False
+
+
+def _cleanup_cuda_oom(exc: BaseException) -> RuntimeError:
+    """Clear traceback frames holding live CUDA tensors and reclaim VRAM."""
+    msg = str(exc)
+    exc.__traceback__ = None
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+    return RuntimeError(f"CUDA out of memory: {msg}")
 
 
 class TransformersInferenceBackend(InferenceBackend):
@@ -229,22 +245,32 @@ class TransformersInferenceBackend(InferenceBackend):
             requested_repo_id=requested_repo_id,
         )
 
+    def _is_matching_qwen_dir(self, directory: Path) -> bool:
+        cfg_file = directory / "config.json"
+        if not cfg_file.is_file():
+            return False
+        if not list(directory.glob("*.safetensors")):
+            return False
+        try:
+            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            model_type = str(cfg.get("model_type", "")).lower()
+            archs = " ".join(str(a).lower() for a in cfg.get("architectures", []))
+            return "qwen" in model_type or "qwen" in archs or "qwen" in str(directory).lower()
+        except Exception:
+            return False
+
     def _find_local_input_model(self) -> Optional[str]:
-        """Auto-detect pre-attached model weights in /kaggle/input or explicit local path."""
+        """Auto-detect matching Qwen model weights in /kaggle/input or explicit local path."""
         req_path = Path(self.requested_repo_id)
         if req_path.is_dir() and (req_path / "config.json").is_file():
             return str(req_path)
 
         kaggle_input = Path("/kaggle/input")
         if kaggle_input.is_dir():
-            for cfg_file in kaggle_input.glob("*/*/config.json"):
-                parent = cfg_file.parent
-                if list(parent.glob("*.safetensors")):
-                    return str(parent)
-            for cfg_file in kaggle_input.glob("*/config.json"):
-                parent = cfg_file.parent
-                if list(parent.glob("*.safetensors")):
-                    return str(parent)
+            for depth_glob in ("*/config.json", "*/*/config.json", "*/*/*/config.json", "*/*/*/*/config.json"):
+                for cfg_file in kaggle_input.glob(depth_glob):
+                    if self._is_matching_qwen_dir(cfg_file.parent):
+                        return str(cfg_file.parent)
         return None
 
     def _has_complete_hf_cache(self, repo_id: str) -> bool:
@@ -326,7 +352,6 @@ class TransformersInferenceBackend(InferenceBackend):
                 cache_dir=None if Path(repo_id).is_dir() else self.cache_dir,
                 token=token,
                 local_files_only=local_only,
-                trust_remote_code=True,
             )
             if not getattr(tokenizer, "chat_template", None):
                 local_tmpl = Path(repo_id) / "chat_template.jinja" if Path(repo_id).is_dir() else None
@@ -357,14 +382,13 @@ class TransformersInferenceBackend(InferenceBackend):
                 "cache_dir": None if Path(repo_id).is_dir() else self.cache_dir,
                 "token": token,
                 "local_files_only": local_only,
-                "trust_remote_code": True,
                 "low_cpu_mem_usage": True,
             }
             quantization_label = "none"
             device_map_label = "cpu"
 
             if cuda_ok:
-                # Tesla T4 (sm_75) lacks native bfloat16 Tensor Cores; use float16 on sm < 80 for 2-4x speedup
+                # Tesla T4 (sm_75) lacks native bfloat16 Tensor Cores; use float16 on sm < 80
                 ampere_or_newer = all(
                     torch.cuda.get_device_properties(i).major >= 8 for i in range(gpu_count)
                 )
@@ -383,7 +407,6 @@ class TransformersInferenceBackend(InferenceBackend):
                 load_kwargs["torch_dtype"] = compute_dtype
                 load_kwargs["attn_implementation"] = "sdpa"
 
-                # Pin 4-bit 8B model (~5.85 GB) onto GPU 0 when >= 11 GB VRAM is free to avoid slow cross-GPU PCIe hops
                 try:
                     free_gpu0_gb = torch.cuda.mem_get_info(0)[0] / (1024**3)
                 except Exception:
@@ -402,9 +425,13 @@ class TransformersInferenceBackend(InferenceBackend):
 
             try:
                 model = AutoModelForCausalLM.from_pretrained(repo_id, **load_kwargs)
-            except Exception:
-                load_kwargs.pop("attn_implementation", None)
-                model = AutoModelForCausalLM.from_pretrained(repo_id, **load_kwargs)
+            except (TypeError, ValueError) as exc:
+                if "attn_implementation" in str(exc) or "sdpa" in str(exc).lower():
+                    load_kwargs.pop("attn_implementation", None)
+                    model = AutoModelForCausalLM.from_pretrained(repo_id, **load_kwargs)
+                else:
+                    self._status.last_error = str(exc)
+                    raise
             model.eval()
 
             template_str = getattr(tokenizer, "chat_template", None) or ""
@@ -448,9 +475,21 @@ class TransformersInferenceBackend(InferenceBackend):
         self._status.gpu_memory_allocated_mb = gpu_mb
         return self._status
 
+    def _input_device(self) -> Any:
+        try:
+            emb = self._model.get_input_embeddings()
+            if emb is not None and hasattr(emb, "weight") and str(emb.weight.device) != "meta":
+                return emb.weight.device
+        except Exception:
+            pass
+        dev = getattr(self._model, "device", None)
+        if dev is not None and str(dev) != "meta":
+            return dev
+        return None
+
     def _prepare_inputs(
         self, messages: List[Dict[str, str]], params: GenerationParams
-    ) -> tuple[Any, int]:
+    ) -> tuple[Any, int, bool]:
         assert self._tokenizer is not None and self._model is not None
         template_kwargs: Dict[str, Any] = {
             "tokenize": False,
@@ -465,19 +504,24 @@ class TransformersInferenceBackend(InferenceBackend):
             template_kwargs.pop("enable_thinking", None)
             prompt_text = self._tokenizer.apply_chat_template(messages, **template_kwargs)
 
+        prompt_ended_with_think = params.enable_thinking and prompt_text.rstrip().endswith("<think>")
+
+        # Never truncate off the latest user prompt or assistant turn marker
         self._tokenizer.truncation_side = "left"
-        max_input_len = max(512, min(params.context_limit, self._status.max_context_length) - params.max_new_tokens)
+        effective_ctx = min(params.context_limit, self._status.max_context_length)
+        reserved_out = min(params.max_new_tokens, max(256, effective_ctx // 2))
+        max_input_len = max(256, effective_ctx - reserved_out)
         encoded = self._tokenizer(
             prompt_text,
             return_tensors="pt",
             truncation=True,
             max_length=max_input_len,
         )
-        device = getattr(self._model, "device", None)
-        if device is not None and str(device) != "meta":
+        device = self._input_device()
+        if device is not None:
             encoded = {k: v.to(device) for k, v in encoded.items()}
         prompt_tokens = int(encoded["input_ids"].shape[-1])
-        return encoded, prompt_tokens
+        return encoded, prompt_tokens, prompt_ended_with_think
 
     def _build_gen_kwargs(self, encoded: Dict[str, Any], params: GenerationParams) -> Dict[str, Any]:
         do_sample = params.temperature > 0.0
@@ -503,83 +547,137 @@ class TransformersInferenceBackend(InferenceBackend):
         with self._lock:
             if self._model is None or self._tokenizer is None:
                 self.load()
-            encoded, prompt_tokens = self._prepare_inputs(messages, params)
-            gen_kwargs = self._build_gen_kwargs(encoded, params)
-            with torch.inference_mode():
-                outputs = self._model.generate(**gen_kwargs)
-            new_tokens = outputs[0][prompt_tokens:]
-            completion_tokens = int(new_tokens.shape[-1])
-            text = self._tokenizer.decode(new_tokens, skip_special_tokens=True)
-            text, stopped = _apply_stop_sequences(text, params.stop)
-            finish_reason = "stop" if (stopped or completion_tokens < params.max_new_tokens) else "length"
-            return GenerationResult(
-                text=text,
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                finish_reason=finish_reason,
-            )
+            encoded = None
+            outputs = None
+            try:
+                encoded, prompt_tokens, need_think_open = self._prepare_inputs(messages, params)
+                gen_kwargs = self._build_gen_kwargs(encoded, params)
+                with torch.inference_mode():
+                    outputs = self._model.generate(**gen_kwargs)
+                new_tokens = outputs[0][prompt_tokens:]
+                completion_tokens = int(new_tokens.shape[-1])
+                text = self._tokenizer.decode(new_tokens, skip_special_tokens=True)
+                if need_think_open and "</think>" in text and "<think>" not in text:
+                    text = "<think>\n" + text
+                text, stopped = _apply_stop_sequences(text, params.stop)
+                finish_reason = "stop" if (stopped or completion_tokens < params.max_new_tokens) else "length"
+                return GenerationResult(
+                    text=text,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    finish_reason=finish_reason,
+                )
+            except torch.cuda.OutOfMemoryError as oom:
+                raise _cleanup_cuda_oom(oom) from None
+            finally:
+                del encoded, outputs
 
     def stream_generate(
         self, messages: List[Dict[str, str]], params: GenerationParams
     ) -> Iterator[StreamChunk]:
         import torch
-        from transformers import TextIteratorStreamer
+        from transformers import StoppingCriteria, StoppingCriteriaList, TextIteratorStreamer
+
+        class _EventStoppingCriteria(StoppingCriteria):
+            def __init__(self, event: threading.Event) -> None:
+                self.event = event
+
+            def __call__(self, input_ids: Any, scores: Any, **kwargs: Any) -> bool:
+                return self.event.is_set()
+
+        class _TokenCountingStreamer(TextIteratorStreamer):
+            def __init__(self, tokenizer: Any, **kwargs: Any) -> None:
+                super().__init__(tokenizer, **kwargs)
+                self.generated_tokens = 0
+                self._skip_first = bool(self.skip_prompt)
+
+            def put(self, value: Any) -> None:
+                if self._skip_first:
+                    self._skip_first = False
+                else:
+                    try:
+                        self.generated_tokens += int(value.shape[-1]) if hasattr(value, "shape") and len(value.shape) > 1 else 1
+                    except Exception:
+                        self.generated_tokens += 1
+                super().put(value)
 
         with self._lock:
             if self._model is None or self._tokenizer is None:
                 self.load()
-            encoded, prompt_tokens = self._prepare_inputs(messages, params)
-            streamer = TextIteratorStreamer(
-                self._tokenizer,
-                skip_prompt=True,
-                skip_special_tokens=True,
-                timeout=120.0,
-            )
-            gen_kwargs = self._build_gen_kwargs(encoded, params)
-            gen_kwargs["streamer"] = streamer
+            encoded = None
+            cancel_event = threading.Event()
+            error_holder: List[str] = []
+            thread: Optional[threading.Thread] = None
+            try:
+                encoded, prompt_tokens, need_think_open = self._prepare_inputs(messages, params)
+                streamer = _TokenCountingStreamer(
+                    self._tokenizer,
+                    skip_prompt=True,
+                    skip_special_tokens=True,
+                    timeout=120.0,
+                )
+                gen_kwargs = self._build_gen_kwargs(encoded, params)
+                gen_kwargs["streamer"] = streamer
+                gen_kwargs["stopping_criteria"] = StoppingCriteriaList([_EventStoppingCriteria(cancel_event)])
 
-            error_holder: List[BaseException] = []
+                def _worker() -> None:
+                    try:
+                        with torch.inference_mode():
+                            self._model.generate(**gen_kwargs)
+                    except torch.cuda.OutOfMemoryError as oom:  # pragma: no cover
+                        err = _cleanup_cuda_oom(oom)
+                        error_holder.append(str(err))
+                    except BaseException as exc:  # pragma: no cover
+                        exc.__traceback__ = None
+                        error_holder.append(str(exc))
+                    finally:
+                        streamer.end()
 
-            def _worker() -> None:
-                try:
-                    with torch.inference_mode():
-                        self._model.generate(**gen_kwargs)
-                except BaseException as exc:  # pragma: no cover
-                    error_holder.append(exc)
-                finally:
-                    streamer.end()
+                thread = threading.Thread(target=_worker, daemon=True)
+                thread.start()
 
-            thread = threading.Thread(target=_worker, daemon=True)
-            thread.start()
+                emitted_text = ""
+                stopped_early = False
+                sent_think_prefix = False
+                for text_piece in streamer:
+                    if not text_piece:
+                        continue
+                    if need_think_open and not sent_think_prefix:
+                        sent_think_prefix = True
+                        if "<think>" not in text_piece:
+                            text_piece = "<think>\n" + text_piece
 
-            emitted_text = ""
-            approx_tokens = 0
-            stopped_early = False
-            for text_piece in streamer:
-                if not text_piece:
-                    continue
-                emitted_text += text_piece
-                if params.stop:
-                    for seq in params.stop:
-                        if seq and seq in emitted_text:
+                    prev_len = len(emitted_text)
+                    emitted_text += text_piece
+                    if params.stop:
+                        trimmed, hit = _apply_stop_sequences(emitted_text, params.stop)
+                        if hit:
                             stopped_early = True
+                            cancel_event.set()
+                            prefix_delta = trimmed[prev_len:]
+                            if prefix_delta:
+                                yield StreamChunk(delta_text=prefix_delta)
                             break
-                if stopped_early:
-                    break
-                approx_tokens += max(1, len(text_piece.split()))
-                yield StreamChunk(delta_text=text_piece)
+                    yield StreamChunk(delta_text=text_piece)
 
-            thread.join(timeout=5.0)
-            if error_holder:
-                raise error_holder[0]
+                cancel_event.set()
+                thread.join()
+                if error_holder:
+                    raise RuntimeError(error_holder[0])
 
-            finish_reason = "stop" if (stopped_early or approx_tokens < params.max_new_tokens) else "length"
-            yield StreamChunk(
-                delta_text="",
-                finish_reason=finish_reason,
-                prompt_tokens=prompt_tokens,
-                completion_tokens=approx_tokens,
-            )
+                actual_tokens = streamer.generated_tokens
+                finish_reason = "stop" if (stopped_early or actual_tokens < params.max_new_tokens) else "length"
+                yield StreamChunk(
+                    delta_text="",
+                    finish_reason=finish_reason,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=actual_tokens,
+                )
+            finally:
+                cancel_event.set()
+                if thread is not None and thread.is_alive():
+                    thread.join()
+                del encoded
 
     def shutdown(self) -> None:
         with self._lock:
@@ -594,32 +692,3 @@ class TransformersInferenceBackend(InferenceBackend):
                     torch.cuda.empty_cache()
             except Exception:
                 pass
-
-
-class LlamaCppBackend(InferenceBackend):
-    """Clean backend adapter interface for future llama.cpp (GGUF) integration."""
-
-    def __init__(self, model_path: str, public_model_id: str = DEFAULT_PUBLIC_MODEL_ID) -> None:
-        self.model_path = model_path
-        self.public_model_id = public_model_id
-
-    def load(self) -> ModelStatus:
-        raise NotImplementedError("LlamaCppBackend is reserved for optional GGUF runtime integration.")
-
-    def status(self) -> ModelStatus:
-        return ModelStatus(
-            loaded=False,
-            backend_name="llama-cpp",
-            public_model_id=self.public_model_id,
-            resolved_repo_id=self.model_path,
-            requested_repo_id=self.model_path,
-        )
-
-    def generate(self, messages: List[Dict[str, str]], params: GenerationParams) -> GenerationResult:
-        raise NotImplementedError("LlamaCppBackend is reserved for optional GGUF runtime integration.")
-
-    def stream_generate(self, messages: List[Dict[str, str]], params: GenerationParams) -> Iterator[StreamChunk]:
-        raise NotImplementedError("LlamaCppBackend is reserved for optional GGUF runtime integration.")
-
-    def shutdown(self) -> None:
-        pass

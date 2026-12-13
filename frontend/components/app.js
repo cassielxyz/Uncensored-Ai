@@ -43,6 +43,29 @@
     }, 2600);
   }
 
+  async function copyToClipboard(text, label) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        showToast(label || "Copied");
+        return;
+      }
+    } catch (_e) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      showToast(label || "Copied");
+    } catch (_e2) {
+      showToast("Copy failed — select and copy manually");
+    }
+  }
+
   async function apiFetch(url, options) {
     const opts = Object.assign({ headers: {} }, options || {});
     if (state.adminToken) {
@@ -54,6 +77,15 @@
       throw new Error("Administrator session expired.");
     }
     return resp;
+  }
+
+  async function readErrorMessage(resp, fallback) {
+    try {
+      const body = await resp.json();
+      return (body && body.error && body.error.message) || (body && body.detail && body.detail.error && body.detail.error.message) || fallback;
+    } catch (_e) {
+      return fallback;
+    }
   }
 
   function handleUnauthorized() {
@@ -82,7 +114,6 @@
     }
   }
 
-  // Safe Markdown + Fenced Code + Trace Renderer (shadcn Trace / CodeBlock composition)
   function renderMessageMarkdown(text) {
     const container = document.createElement("div");
     const raw = String(text || "");
@@ -156,10 +187,7 @@
         copyBtn.type = "button";
         copyBtn.className = "btn btn-sm";
         copyBtn.textContent = "Copy";
-        copyBtn.addEventListener("click", () => {
-          navigator.clipboard.writeText(codeContent);
-          showToast("Code copied");
-        });
+        copyBtn.addEventListener("click", () => copyToClipboard(codeContent, "Code copied"));
         hdr.appendChild(langSpan);
         hdr.appendChild(copyBtn);
 
@@ -350,7 +378,6 @@ Model ID: ${modelId}`;
     $("tunnel-copy-btn").disabled = !tun.public_url;
   }
 
-  // Playground Logic (shadcn Message + Bubble composition)
   function saveSessions() {
     localStorage.setItem("cassiel_sessions", JSON.stringify(state.sessions.slice(0, 30)));
   }
@@ -365,6 +392,44 @@ Model ID: ${modelId}`;
       saveSessions();
     }
     return state.sessions.find((s) => s.id === state.activeSessionId);
+  }
+
+  function buildMessageRow(msg) {
+    const isUser = msg.role === "user";
+    const row = document.createElement("article");
+    row.className = `message-row ${isUser ? "align-end" : "align-start"}`;
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar-circle";
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.textContent = isUser ? "Y" : "C";
+
+    const col = document.createElement("div");
+    col.className = "message-content-col";
+
+    const hdr = document.createElement("div");
+    hdr.className = "message-header";
+    const roleSpan = document.createElement("strong");
+    roleSpan.textContent = isUser ? "You" : "Cassiel";
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "btn btn-sm";
+    copyBtn.style.height = "24px";
+    copyBtn.style.padding = "0 8px";
+    copyBtn.textContent = "Copy";
+    copyBtn.addEventListener("click", () => copyToClipboard(msg.content, "Message copied"));
+    hdr.appendChild(roleSpan);
+    hdr.appendChild(copyBtn);
+
+    const bubble = document.createElement("div");
+    bubble.className = `bubble ${isUser ? "user-bubble" : ""}`;
+    bubble.appendChild(renderMessageMarkdown(msg.content));
+
+    col.appendChild(hdr);
+    col.appendChild(bubble);
+    row.appendChild(avatar);
+    row.appendChild(col);
+    return { row, bubble };
   }
 
   function renderPlayground() {
@@ -390,50 +455,17 @@ Model ID: ${modelId}`;
       empty.className = "empty-state";
       empty.textContent = "Start a conversation below to test streaming inference, thinking traces, and code blocks.";
       msgBox.appendChild(empty);
-      return;
+      return null;
     }
 
+    let lastBubble = null;
     active.messages.forEach((msg) => {
-      const isUser = msg.role === "user";
-      const row = document.createElement("article");
-      row.className = `message-row ${isUser ? "align-end" : "align-start"}`;
-
-      const avatar = document.createElement("div");
-      avatar.className = "avatar-circle";
-      avatar.setAttribute("aria-hidden", "true");
-      avatar.textContent = isUser ? "Y" : "C";
-
-      const col = document.createElement("div");
-      col.className = "message-content-col";
-
-      const hdr = document.createElement("div");
-      hdr.className = "message-header";
-      const roleSpan = document.createElement("strong");
-      roleSpan.textContent = isUser ? "You" : "Cassiel";
-      const copyBtn = document.createElement("button");
-      copyBtn.type = "button";
-      copyBtn.className = "btn btn-sm";
-      copyBtn.style.height = "24px";
-      copyBtn.style.padding = "0 8px";
-      copyBtn.textContent = "Copy";
-      copyBtn.addEventListener("click", () => {
-        navigator.clipboard.writeText(msg.content);
-        showToast("Message copied");
-      });
-      hdr.appendChild(roleSpan);
-      hdr.appendChild(copyBtn);
-
-      const bubble = document.createElement("div");
-      bubble.className = `bubble ${isUser ? "user-bubble" : ""}`;
-      bubble.appendChild(renderMessageMarkdown(msg.content));
-
-      col.appendChild(hdr);
-      col.appendChild(bubble);
-      row.appendChild(avatar);
-      row.appendChild(col);
+      const { row, bubble } = buildMessageRow(msg);
       msgBox.appendChild(row);
+      lastBubble = bubble;
     });
     msgBox.scrollTop = msgBox.scrollHeight;
+    return lastBubble;
   }
 
   async function runPlaygroundGeneration(session) {
@@ -443,9 +475,22 @@ Model ID: ${modelId}`;
     $("stop-gen-btn").hidden = false;
     $("send-chat-btn").disabled = true;
 
-    const assistantMsg = { role: "assistant", content: "" };
+    const assistantMsg = { role: "assistant", content: "Generating…" };
     session.messages.push(assistantMsg);
-    renderPlayground();
+    const activeBubble = renderPlayground();
+    assistantMsg.content = "";
+
+    let rafPending = false;
+    const scheduleBubblePaint = () => {
+      if (!activeBubble || rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        activeBubble.textContent = assistantMsg.content || "Generating…";
+        const msgBox = $("chat-messages");
+        msgBox.scrollTop = msgBox.scrollHeight;
+      });
+    };
 
     try {
       const payload = {
@@ -482,10 +527,10 @@ Model ID: ${modelId}`;
             const parsed = JSON.parse(raw);
             if (parsed.delta) {
               assistantMsg.content += parsed.delta;
-              renderPlayground();
+              scheduleBubblePaint();
             } else if (parsed.error) {
               assistantMsg.content += `\n\n[Error: ${parsed.error}]`;
-              renderPlayground();
+              scheduleBubblePaint();
             }
           } catch (_e) {}
         }
@@ -540,8 +585,8 @@ Model ID: ${modelId}`;
         revBtn.className = "btn btn-sm";
         revBtn.textContent = "Revoke";
         revBtn.addEventListener("click", async () => {
-          await apiFetch(`/api/admin/keys/${k.id}/revoke`, { method: "POST" });
-          showToast(`Revoked ${k.key_name}`);
+          const r = await apiFetch(`/api/admin/keys/${k.id}/revoke`, { method: "POST" });
+          showToast(r.ok ? `Revoked ${k.key_name}` : await readErrorMessage(r, "Revoke failed"));
           loadKeys();
           refreshOverview();
         });
@@ -553,8 +598,8 @@ Model ID: ${modelId}`;
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
         if (!window.confirm(`Permanently delete API key "${k.key_name}"?`)) return;
-        await apiFetch(`/api/admin/keys/${k.id}`, { method: "DELETE" });
-        showToast(`Deleted ${k.key_name}`);
+        const r = await apiFetch(`/api/admin/keys/${k.id}`, { method: "DELETE" });
+        showToast(r.ok ? `Deleted ${k.key_name}` : await readErrorMessage(r, "Delete failed"));
         loadKeys();
         refreshOverview();
       });
@@ -640,7 +685,7 @@ Model ID: ${modelId}`;
         body: JSON.stringify({ password }),
       });
       if (!resp.ok) {
-        $("login-error").textContent = "Invalid administrator password.";
+        $("login-error").textContent = await readErrorMessage(resp, "Invalid administrator password.");
         $("login-error").hidden = false;
         return;
       }
@@ -655,7 +700,10 @@ Model ID: ${modelId}`;
     });
 
     $("logout-btn").addEventListener("click", async () => {
-      await fetch("/api/admin/auth/logout", { method: "POST" });
+      await fetch("/api/admin/auth/logout", {
+        method: "POST",
+        headers: state.adminToken ? { "X-Cassiel-Admin-Token": state.adminToken } : {},
+      });
       handleUnauthorized();
     });
 
@@ -666,8 +714,7 @@ Model ID: ${modelId}`;
 
     $("copy-base-url-btn").addEventListener("click", () => {
       if (state.overview) {
-        navigator.clipboard.writeText(state.overview.public_base_url || state.overview.base_url);
-        showToast("URL copied");
+        copyToClipboard(state.overview.public_base_url || state.overview.base_url, "URL copied");
       }
     });
 
@@ -759,12 +806,13 @@ Model ID: ${modelId}`;
         $("create-key-form").reset();
         loadKeys();
         refreshOverview();
+      } else {
+        showToast(await readErrorMessage(resp, "Failed to create API key"));
       }
     });
 
     $("copy-new-key-btn").addEventListener("click", () => {
-      navigator.clipboard.writeText($("new-key-value").textContent);
-      showToast("API key copied");
+      copyToClipboard($("new-key-value").textContent, "API key copied");
     });
 
     $("dismiss-new-key-btn").addEventListener("click", () => {
@@ -775,10 +823,7 @@ Model ID: ${modelId}`;
     document.querySelectorAll(".copy-snippet-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const target = $(btn.getAttribute("data-target"));
-        if (target) {
-          navigator.clipboard.writeText(target.textContent);
-          showToast("Copied to clipboard");
-        }
+        if (target) copyToClipboard(target.textContent, "Copied to clipboard");
       });
     });
 
@@ -799,7 +844,7 @@ Model ID: ${modelId}`;
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (resp.ok) showToast("Settings saved");
+      showToast(resp.ok ? "Settings saved" : await readErrorMessage(resp, "Failed to save settings"));
     });
 
     $("password-form").addEventListener("submit", async (e) => {
@@ -816,7 +861,7 @@ Model ID: ${modelId}`;
         $("password-form").reset();
         showToast("Administrator password updated");
       } else {
-        showToast("Password update failed");
+        showToast(await readErrorMessage(resp, "Password update failed"));
       }
     });
 
@@ -842,8 +887,7 @@ Model ID: ${modelId}`;
     $("tunnel-copy-btn").addEventListener("click", () => {
       const url = $("set-tunnel-url").textContent;
       if (url && url.startsWith("http")) {
-        navigator.clipboard.writeText(url);
-        showToast("Tunnel URL copied");
+        copyToClipboard(url, "Tunnel URL copied");
       }
     });
 

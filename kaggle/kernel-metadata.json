@@ -1,6 +1,7 @@
 {
-  "id": "jesowin/cassiel-local-ai",
-  "title": "Cassiel Local AI",
+  "id": "jesowin/uncensored-ai",
+  "id_no": 151029294,
+  "title": "uncensored ai ",
   "code_file": "../notebooks/Cassiel_Local_AI_Kaggle.ipynb",
   "language": "python",
   "kernel_type": "notebook",
